@@ -1,14 +1,4 @@
-#include "toast_sound_ids.h"
-
 IDI_ICON1 ICON "ico/app.ico"
-
-IDW_CORRECT_ANSWER WAVE "res/sounds/correct-answer.wav"
-IDW_GTA_V_NOTIFICATION WAVE "res/sounds/gta-v-notification.wav"
-IDW_ASIAN_MEME_HUH WAVE "res/sounds/asian-meme-huh.wav"
-IDW_BUZZER WAVE "res/sounds/buzzer.wav"
-IDW_GUNSHOT_MEME WAVE "res/sounds/gunshot-meme.wav"
-IDW_METAL_GEAR_ALERT WAVE "res/sounds/metal-gear-alert.wav"
-IDW_ENEMY_SPOTTED WAVE "res/sounds/enemy-spotted.wav"
 
 1 VERSIONINFO
 FILEVERSION 1,0,0,0

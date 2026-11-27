@@ -1,4 +1,5 @@
 #include "toast_window.h"
+#include "toast_sound.h"
 #include "config.h"
 #include "troop_manager.h"
 #include <iostream>

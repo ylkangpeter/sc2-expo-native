@@ -2,6 +2,7 @@
 #include "config.h"
 #include "overlay_ui.h"
 #include "toast_window.h"
+#include "toast_sound.h"
 #include "hotkeys.h"
 #include <imgui.h>
 #include <imgui_impl_win32.h>
@@ -578,14 +579,19 @@ void SettingsWindow::RenderUI(float delta_time) {
 
         ImGui::Checkbox("启用 Toast 提示音", &cfg.toast_sound_enabled);
         DrawItemWithLabel("提示音", [&](const char* id) {
-            const auto& selected = ToastSound::GetOption(cfg.toast_sound_id);
-            if (ImGui::BeginCombo(id, selected.label)) {
-                for (const auto& option : ToastSound::options) {
-                    const bool is_selected = &option == &selected;
-                    if (ImGui::Selectable(option.label, is_selected)) cfg.toast_sound_id = option.id;
+            const auto* selected = ToastSound::GetOption(cfg.toast_sound_id);
+            ImGui::BeginDisabled(!selected);
+            if (ImGui::BeginCombo(id, selected ? selected->id.c_str() : "暂无 WAV 音效")) {
+                for (const auto& option : ToastSound::GetOptions()) {
+                    const bool is_selected = &option == selected;
+                    if (ImGui::Selectable(option.id.c_str(), is_selected)) cfg.toast_sound_id = option.id;
                     if (is_selected) ImGui::SetItemDefaultFocus();
                 }
                 ImGui::EndCombo();
+            }
+            ImGui::EndDisabled();
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+                ImGui::SetTooltip("在 resources/sound 中增删 WAV 文件，重启后生效");
             }
         });
 

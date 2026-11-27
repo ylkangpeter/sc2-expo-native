@@ -20,6 +20,7 @@
 #include "artifact_viewer.h"
 #include "lock_window.h"
 #include "toast_window.h"
+#include "toast_sound.h"
 #include "mutator_alert_window.h"
 #include "settings_window.h"
 
@@ -279,6 +280,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int) {
 
     // 4. Load Config
     auto& cfg = AppConfig::Instance();
+    ToastSound::Load();
 
     // Safe one-time migration from legacy unversioned configs (v1.0.0)
     // Never guess values on subsequent runs once versioned

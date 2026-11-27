@@ -180,7 +180,7 @@ void AppConfig::ResetToResolutionDefaults(int screen_w, int screen_h) {
     toast_allowed = true;
     toast_when_hidden = false;
     toast_sound_enabled = false;
-    toast_sound_id = ToastSound::options.front().id;
+    toast_sound_id = default_toast_sound_id;
     toast_position_y = 0.18f;
     toast_duration_ms = 8000;
     toast_show_border = true;
@@ -271,8 +271,8 @@ bool AppConfig::Load(const std::string& path) {
         toast_sound_enabled = sound_enabled != j.end() && sound_enabled->is_boolean() && sound_enabled->get<bool>();
         const auto sound_id = j.find("toast_sound_id");
         toast_sound_id = sound_id != j.end() && sound_id->is_string()
-            ? ToastSound::GetOption(sound_id->get_ref<const std::string&>()).id
-            : ToastSound::options.front().id;
+            ? sound_id->get_ref<const std::string&>()
+            : default_toast_sound_id;
         if (j.contains("toast_position_y")) toast_position_y = j["toast_position_y"].get<float>();
         if (j.contains("toast_scale")) toast_scale = j["toast_scale"].get<float>();
         if (j.contains("toast_duration_ms")) toast_duration_ms = j["toast_duration_ms"].get<int>();
@@ -373,7 +373,7 @@ bool AppConfig::Save(const std::string& path) const {
         j["toast_allowed"] = toast_allowed;
         j["toast_when_hidden"] = toast_when_hidden;
         j["toast_sound_enabled"] = toast_sound_enabled;
-        j["toast_sound_id"] = ToastSound::GetOption(toast_sound_id).id;
+        j["toast_sound_id"] = toast_sound_id;
         j["toast_position_y"] = toast_position_y;
         j["toast_scale"] = toast_scale;
         j["toast_duration_ms"] = toast_duration_ms;

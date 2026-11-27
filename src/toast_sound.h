@@ -1,34 +1,20 @@
 #pragma once
 
-#include <array>
+#include <filesystem>
+#include <string>
 #include <string_view>
-#include "../res/toast_sound_ids.h"
+#include <vector>
 
 namespace ToastSound {
 
 struct Option {
-    const char* id;
-    const char* label;
-    int resource_id;
+    std::string id;
+    std::filesystem::path path;
 };
 
-inline constexpr std::array options = {
-    Option{"correct-answer", "Correct Answer GameShow", IDW_CORRECT_ANSWER},
-    Option{"gta-v-notification", "GTA V Notification", IDW_GTA_V_NOTIFICATION},
-    Option{"asian-meme-huh", "Asian Meme Huh?", IDW_ASIAN_MEME_HUH},
-    Option{"buzzer", "Buzzer", IDW_BUZZER},
-    Option{"gunshot-meme", "Gunshot Meme", IDW_GUNSHOT_MEME},
-    Option{"metal-gear-alert", "Metal Gear Alert", IDW_METAL_GEAR_ALERT},
-    Option{"enemy-spotted", "Enemy Spotted", IDW_ENEMY_SPOTTED},
-};
-
-inline const Option& GetOption(std::string_view id) {
-    for (const auto& option : options) {
-        if (id == option.id) return option;
-    }
-    return options.front();
-}
-
+void Load(const std::filesystem::path& directory = L"resources/sound");
+const std::vector<Option>& GetOptions();
+const Option* GetOption(std::string_view id);
 void Play(std::string_view id);
 
 } // namespace ToastSound

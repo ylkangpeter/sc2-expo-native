@@ -4,7 +4,6 @@
 #include <vector>
 #include <unordered_map>
 #include <nlohmann/json.hpp>
-#include "toast_sound.h"
 
 struct ArtifactPos {
     float x_ratio = 0.0f;
@@ -52,7 +51,8 @@ struct AppConfig {
     bool toast_allowed = true;
     bool toast_when_hidden = false; // Trigger wave toast even when main window is hidden
     bool toast_sound_enabled = false;
-    std::string toast_sound_id = ToastSound::options.front().id;
+    static constexpr const char* default_toast_sound_id = "correct-answer";
+    std::string toast_sound_id = default_toast_sound_id;
     int toast_duration_ms = 8000;
     float toast_position_y = 0.18f; // ratio from top of screen
     float toast_scale = 1.43f;

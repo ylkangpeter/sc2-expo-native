@@ -215,7 +215,6 @@ def build_tests():
         "vendor/imgui/imgui_widgets.cpp",
         "vendor/imgui/backends/imgui_impl_win32.cpp",
         "vendor/imgui/backends/imgui_impl_dx11.cpp",
-        compile_resources(),
     ]
     
     includes = [

@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 #include <fstream>
-#include <cstring>
+#include <filesystem>
 
 #include "config.h"
 #include "map_detector.h"
@@ -17,6 +17,7 @@
 #include "artifact_viewer.h"
 #include "sc2_client.h"
 #include "hotkeys.h"
+#include "toast_sound.h"
 
 #include "test_assert.h"
 
@@ -46,7 +47,7 @@ void TestConfig() {
     // Test save & reload
     cfg.toast_when_hidden = true;
     cfg.toast_sound_enabled = true;
-    cfg.toast_sound_id = "enemy-spotted";
+    cfg.toast_sound_id = "自定义预警";
     const int saved_alert_seconds = cfg.time_alert_seconds;
     cfg.time_alert_seconds = 17;
     cfg.map_hotkey_mod = 0x0002 | 0x0001; // Ctrl + Alt
@@ -71,7 +72,7 @@ void TestConfig() {
     cfg.Save("test_config.json");
     cfg.toast_when_hidden = false; // Reset
     cfg.toast_sound_enabled = false;
-    cfg.toast_sound_id = ToastSound::options.front().id;
+    cfg.toast_sound_id = AppConfig::default_toast_sound_id;
     cfg.time_alert_seconds = saved_alert_seconds;
     AppConfig test_cfg;
     bool loaded = test_cfg.Load("test_config.json");
@@ -81,8 +82,8 @@ void TestConfig() {
     TEST_ASSERT(test_cfg.current_region == cfg.current_region, "Reloaded region should match");
     TEST_ASSERT(test_cfg.time_alert_seconds == 17, "Reloaded wave warning lead time should match");
     TEST_ASSERT(test_cfg.toast_when_hidden == true, "Reloaded toast_when_hidden should match true");
-    TEST_ASSERT(test_cfg.toast_sound_enabled && test_cfg.toast_sound_id == "enemy-spotted",
-                "Toast sound switch and selection should survive save and reload");
+    TEST_ASSERT(test_cfg.toast_sound_enabled && test_cfg.toast_sound_id == "自定义预警",
+                "Custom Toast sound names should survive save and reload");
     TEST_ASSERT(test_cfg.toast_text_color.size() == 3, "Reloaded toast_text_color should have 3 components");
     TEST_ASSERT(test_cfg.toast_border_color.size() == 3, "Reloaded toast_border_color should have 3 components");
     TEST_ASSERT(test_cfg.toast_show_border == false, "Reloaded toast_show_border should match");
@@ -102,7 +103,7 @@ void TestConfig() {
     TEST_ASSERT(std::abs(test_cfg.artifact_positions["custom_test_map"].x_ratio - 0.42f) < 0.01f, "Reloaded artifact x_ratio match");
     test_cfg.ResetToResolutionDefaults(1920, 1080);
     TEST_ASSERT(test_cfg.time_alert_seconds == 30, "Restoring defaults should reset the wave warning lead time");
-    TEST_ASSERT(!test_cfg.toast_sound_enabled && test_cfg.toast_sound_id == ToastSound::options.front().id,
+    TEST_ASSERT(!test_cfg.toast_sound_enabled && test_cfg.toast_sound_id == AppConfig::default_toast_sound_id,
                 "Restoring defaults should reset the Toast sound settings");
     // A destination that cannot be replaced must retain its previous contents.
     HANDLE locked_config = CreateFileA("test_config.json", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
@@ -245,17 +246,42 @@ void TestConfig() {
 
 void TestToastSounds() {
     std::cout << "Running TestToastSounds..." << std::endl;
-    TEST_ASSERT(ToastSound::GetOption("unknown").id == ToastSound::options.front().id,
-                "Unknown sound ID should fall back to the default sound");
-    HMODULE module = GetModuleHandleW(nullptr);
-    for (const auto& option : ToastSound::options) {
-        HRSRC resource = FindResourceW(module, MAKEINTRESOURCEW(option.resource_id), L"WAVE");
-        const void* data = resource ? LockResource(LoadResource(module, resource)) : nullptr;
-        TEST_ASSERT(data && SizeofResource(module, resource) >= 44 &&
-                    std::memcmp(data, "RIFF", 4) == 0 &&
-                    std::memcmp(static_cast<const char*>(data) + 8, "WAVE", 4) == 0,
-                    std::string("The executable should embed a playable WAV for ") + option.label);
-    }
+    namespace fs = std::filesystem;
+    const fs::path source = "resources/sound/correct-answer.wav";
+    ToastSound::Load();
+    const auto* bundled = ToastSound::GetOption("correct-answer");
+    TEST_ASSERT(bundled && bundled->id == "correct-answer" && fs::equivalent(bundled->path, source),
+                "Existing sound selection should resolve to the external WAV");
+
+    const auto directory = fs::temp_directory_path() / ("sc2-toast-sound-" + std::to_string(GetCurrentProcessId()));
+    ToastSound::Load(directory);
+    TEST_ASSERT(ToastSound::GetOptions().empty() && !ToastSound::GetOption("correct-answer"),
+                "A missing directory should have no playable sound");
+
+    fs::create_directory(directory);
+    const auto custom = directory / L"自定义预警.WAV";
+    const auto fallback = directory / L"another.wav";
+    fs::copy_file(source, custom);
+    fs::copy_file(source, fallback);
+    fs::copy_file(source, directory / L"ignore.txt");
+    fs::create_directory(directory / L"folder.wav");
+    ToastSound::Load(directory);
+    const auto* selected = ToastSound::GetOption("自定义预警");
+    TEST_ASSERT(ToastSound::GetOptions().size() == 2 && selected && selected->path == custom,
+                "Reload should discover Unicode WAV names and ignore other files and folders");
+
+    fs::remove(custom);
+    ToastSound::Load(directory);
+    selected = ToastSound::GetOption("自定义预警");
+    TEST_ASSERT(selected && selected->path == fallback, "A deleted selection should fall back to another WAV");
+
+    fs::remove(fallback);
+    ToastSound::Load(directory);
+    TEST_ASSERT(ToastSound::GetOptions().empty() && !ToastSound::GetOption("自定义预警"),
+                "Deleting all WAVs should leave no playable selection");
+    ToastSound::Play("自定义预警");
+    fs::remove_all(directory);
+    ToastSound::Load();
 }
 
 void TestMapDetector() {

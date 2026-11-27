@@ -71,7 +71,7 @@
    - 支持设置波次预警提前时间（5–30 秒）、Toast 垂直显示位置（默认 0.18）、Toast 整体尺寸缩放（默认 1.43x）和显示持续时间。
    - **Toast 颜色深度自定义**：新增 **Toast 文字颜色** (`toast_text_color`) 与 **Toast 边框颜色** (`toast_border_color`) 实时调色盘选择，支持点击色块开启完整调色板调节。
    - 提供 `[ 测试 Toast 效果 ]` 按钮，一键在屏幕上直观预览当前设置下的 Toast 颜色、缩放与垂直位置效果。
-   - 「启用 Toast 提示音」默认关闭。开启后可选择 7 种内置音效，点击「测试 Toast 效果」试听。音效随 EXE 打包，可离线播放。
+   - 「启用 Toast 提示音」默认关闭。开启后可从 `resources/sound` 中选择 WAV，点击「测试 Toast 效果」试听。安装包附带 7 个 WAV，可以增删，重启后更新列表。删掉当前音效会改用列表第一项。目录为空或缺失时，Toast 静音显示。
    - 音效来源：[Correct Answer GameShow](https://www.myinstants.com/en/instant/correct-answer-gameshow/)、[GTA V Notification](https://www.myinstants.com/en/instant/gta-v-notification-96319/)、[Asian Meme Huh?](https://www.myinstants.com/en/instant/asian-meme-huh-49043/)、[Buzzer](https://www.myinstants.com/en/instant/buzzer-89244/)、[Gunshot Meme](https://www.myinstants.com/en/instant/gunshot-meme-85218/)、[Metal Gear Alert](https://www.myinstants.com/en/instant/metal-gear-alert-sound-effect-82026/)、[Enemy Spotted](https://www.myinstants.com/en/instant/enemy-spotted/)。
    - 提供 `[ 保存设置 ]` 持久化到 `config.json` 与 `[ 恢复默认 ]` 一键复原全部标准默认值。
    - 移除了所有在非 Emoji 字体下会渲染成问号 `?` 的字符，界面文字干净规范。
