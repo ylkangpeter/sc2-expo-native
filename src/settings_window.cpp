@@ -568,8 +568,26 @@ void SettingsWindow::RenderUI(float delta_time) {
 
         ImGui::Checkbox("主窗隐藏时仍提示波次", &cfg.toast_when_hidden);
         if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("开启后，即使通过托盘隐藏了主悬浮窗，在游戏中到达波次时间仍会正常弹出屏幕 Toast 预警（默认关闭）");
+            ImGui::SetTooltip("开启后，主悬浮窗隐藏时也会按设定的提前时间弹出波次预警（默认关闭）");
         }
+
+        DrawItemWithLabel("波次预警提前时间", [&](const char* id) {
+            ImGui::SliderInt(id, &cfg.time_alert_seconds, AppConfig::min_time_alert_seconds,
+                             AppConfig::max_time_alert_seconds, "%d 秒", ImGuiSliderFlags_AlwaysClamp);
+        });
+
+        ImGui::Checkbox("启用 Toast 提示音", &cfg.toast_sound_enabled);
+        DrawItemWithLabel("提示音", [&](const char* id) {
+            const auto& selected = ToastSound::GetOption(cfg.toast_sound_id);
+            if (ImGui::BeginCombo(id, selected.label)) {
+                for (const auto& option : ToastSound::options) {
+                    const bool is_selected = &option == &selected;
+                    if (ImGui::Selectable(option.label, is_selected)) cfg.toast_sound_id = option.id;
+                    if (is_selected) ImGui::SetItemDefaultFocus();
+                }
+                ImGui::EndCombo();
+            }
+        });
 
         DrawItemWithLabel("Toast垂直位置", [&](const char* id) {
             ImGui::SliderFloat(id, &cfg.toast_position_y, 0.05f, 0.95f, "%.2f (屏幕比例)");

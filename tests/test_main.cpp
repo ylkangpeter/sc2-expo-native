@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 #include <fstream>
+#include <cstring>
 
 #include "config.h"
 #include "map_detector.h"
@@ -38,11 +39,16 @@ void TestConfig() {
     TEST_ASSERT(cfg.toast_text_color.size() == 3, "toast_text_color should have 3 components");
     TEST_ASSERT(cfg.toast_border_color.size() == 3, "toast_border_color should have 3 components");
     TEST_ASSERT(cfg.toast_when_hidden == false, "toast_when_hidden should default to false");
+    TEST_ASSERT(!cfg.toast_sound_enabled, "Toast sound should default to off");
     TEST_ASSERT(cfg.toast_show_border == true, "toast_show_border should default to true");
     TEST_ASSERT(std::abs(cfg.toast_opacity - 1.0f) < 0.01f, "toast_opacity should default to 1.0");
 
     // Test save & reload
     cfg.toast_when_hidden = true;
+    cfg.toast_sound_enabled = true;
+    cfg.toast_sound_id = "enemy-spotted";
+    const int saved_alert_seconds = cfg.time_alert_seconds;
+    cfg.time_alert_seconds = 17;
     cfg.map_hotkey_mod = 0x0002 | 0x0001; // Ctrl + Alt
     cfg.map_hotkey_vk = 'M';
     cfg.map_shortcut = AppConfig::FormatHotkey(cfg.map_hotkey_mod, cfg.map_hotkey_vk);
@@ -64,13 +70,19 @@ void TestConfig() {
 
     cfg.Save("test_config.json");
     cfg.toast_when_hidden = false; // Reset
+    cfg.toast_sound_enabled = false;
+    cfg.toast_sound_id = ToastSound::options.front().id;
+    cfg.time_alert_seconds = saved_alert_seconds;
     AppConfig test_cfg;
     bool loaded = test_cfg.Load("test_config.json");
     TEST_ASSERT(loaded, "Config should load successfully from test_config.json");
     TEST_ASSERT(test_cfg.config_version == 2, "Reloaded config_version should be 2");
     TEST_ASSERT(test_cfg.NeedsMigration() == false, "Reloaded config should not need migration");
     TEST_ASSERT(test_cfg.current_region == cfg.current_region, "Reloaded region should match");
+    TEST_ASSERT(test_cfg.time_alert_seconds == 17, "Reloaded wave warning lead time should match");
     TEST_ASSERT(test_cfg.toast_when_hidden == true, "Reloaded toast_when_hidden should match true");
+    TEST_ASSERT(test_cfg.toast_sound_enabled && test_cfg.toast_sound_id == "enemy-spotted",
+                "Toast sound switch and selection should survive save and reload");
     TEST_ASSERT(test_cfg.toast_text_color.size() == 3, "Reloaded toast_text_color should have 3 components");
     TEST_ASSERT(test_cfg.toast_border_color.size() == 3, "Reloaded toast_border_color should have 3 components");
     TEST_ASSERT(test_cfg.toast_show_border == false, "Reloaded toast_show_border should match");
@@ -88,6 +100,10 @@ void TestConfig() {
     TEST_ASSERT(std::abs(test_cfg.artifact_opacity - 0.75f) < 0.01f, "Reloaded artifact_opacity should match");
     TEST_ASSERT(test_cfg.artifact_positions.find("custom_test_map") != test_cfg.artifact_positions.end(), "Reloaded custom artifact position should exist");
     TEST_ASSERT(std::abs(test_cfg.artifact_positions["custom_test_map"].x_ratio - 0.42f) < 0.01f, "Reloaded artifact x_ratio match");
+    test_cfg.ResetToResolutionDefaults(1920, 1080);
+    TEST_ASSERT(test_cfg.time_alert_seconds == 30, "Restoring defaults should reset the wave warning lead time");
+    TEST_ASSERT(!test_cfg.toast_sound_enabled && test_cfg.toast_sound_id == ToastSound::options.front().id,
+                "Restoring defaults should reset the Toast sound settings");
     // A destination that cannot be replaced must retain its previous contents.
     HANDLE locked_config = CreateFileA("test_config.json", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
                                        nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
@@ -109,6 +125,8 @@ void TestConfig() {
 
         AppConfig legacy_cfg;
         TEST_ASSERT(legacy_cfg.Load("legacy_config.json"), "Legacy config should load");
+        TEST_ASSERT(legacy_cfg.time_alert_seconds == 30, "Omitted wave warning lead time should default to 30");
+        TEST_ASSERT(!legacy_cfg.toast_sound_enabled, "Legacy configs should keep new Toast sounds off");
         TEST_ASSERT(legacy_cfg.config_version == 0, "Unversioned legacy config should have config_version 0");
         TEST_ASSERT(legacy_cfg.NeedsMigration() == true, "Legacy config must require migration");
         legacy_cfg.MarkMigrated();
@@ -116,6 +134,18 @@ void TestConfig() {
         TEST_ASSERT(legacy_cfg.NeedsMigration() == false, "Migrated config should not need migration");
         remove("legacy_config.json");
     }
+
+    for (const auto& [value, expected] : std::vector<std::pair<const char*, int>>{
+             {"-1", 5}, {"18446744073709551615", 30}, {"\"bad\"", 30}}) {
+        std::ofstream out("test_config.json");
+        out << "{\"time_alert_seconds\":" << value << ",\"toast_allowed\":false}";
+        out.close();
+        AppConfig lead_time_cfg;
+        TEST_ASSERT(lead_time_cfg.Load("test_config.json"), "Invalid lead time must not abort config loading");
+        TEST_ASSERT(lead_time_cfg.time_alert_seconds == expected, "Lead time must be clamped or defaulted");
+        TEST_ASSERT(!lead_time_cfg.toast_allowed, "Settings after lead time should still load");
+    }
+    remove("test_config.json");
 
     // Invalid legacy function keys must not interrupt loading subsequent fields.
     {
@@ -210,6 +240,21 @@ void TestConfig() {
         TEST_ASSERT(reset_cfg.artifact_positions.size() == 6, "Should only have 6 default positions after reset");
         TEST_ASSERT(reset_cfg.artifact_positions.find("死亡摇篮") != reset_cfg.artifact_positions.end(), "Default position should exist");
         TEST_ASSERT(reset_cfg.artifact_positions.find("熔火危机") != reset_cfg.artifact_positions.end(), "Default position should exist");
+    }
+}
+
+void TestToastSounds() {
+    std::cout << "Running TestToastSounds..." << std::endl;
+    TEST_ASSERT(ToastSound::GetOption("unknown").id == ToastSound::options.front().id,
+                "Unknown sound ID should fall back to the default sound");
+    HMODULE module = GetModuleHandleW(nullptr);
+    for (const auto& option : ToastSound::options) {
+        HRSRC resource = FindResourceW(module, MAKEINTRESOURCEW(option.resource_id), L"WAVE");
+        const void* data = resource ? LockResource(LoadResource(module, resource)) : nullptr;
+        TEST_ASSERT(data && SizeofResource(module, resource) >= 44 &&
+                    std::memcmp(data, "RIFF", 4) == 0 &&
+                    std::memcmp(static_cast<const char*>(data) + 8, "WAVE", 4) == 0,
+                    std::string("The executable should embed a playable WAV for ") + option.label);
     }
 }
 
@@ -780,6 +825,7 @@ int main() {
     std::cout << "========================================" << std::endl;
 
     TestConfig();
+    TestToastSounds();
     TestMapDetector();
     TestScheduleManager();
     TestTroopManager();

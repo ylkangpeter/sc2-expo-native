@@ -42,7 +42,7 @@ public:
 private:
     OverlayUI() = default;
 
-    void RenderMainHUD(float delta_time);
+    void RenderMainHUD(const Sc2GameState& state);
     void RenderAlertBanner(float delta_time);
     void RenderCommanderSelector(float delta_time);
 

@@ -32,6 +32,13 @@ def find_toolchain():
 
 CLANG_PATH, WINDRES_PATH = find_toolchain()
 
+def compile_resources():
+    output = "res/resource.o"
+    print("Compiling Windows resources...")
+    subprocess.run([WINDRES_PATH, "res/resource.rc", "-O", "coff", "-o", output],
+                   check=True, stdin=subprocess.DEVNULL)
+    return output
+
 def build():
     root = os.path.dirname(os.path.abspath(__file__))
     os.chdir(root)
@@ -50,15 +57,7 @@ def build():
     app_dir = os.path.join(dist_dir, "sc2_expo")
     os.makedirs(app_dir, exist_ok=True)
 
-    # 2. Compile Windows Resource (.rc)
-    if os.path.exists("res/resource.rc"):
-        rc_mtime = os.path.getmtime("res/resource.rc")
-        obj_mtime = os.path.getmtime("res/resource.o") if os.path.exists("res/resource.o") else 0
-        if rc_mtime > obj_mtime:
-            print("Compiling Windows resource...")
-            res_cmd = [WINDRES_PATH, "res/resource.rc", "-O", "coff", "-o", "res/resource.o"]
-            subprocess.run(res_cmd, check=True, stdin=subprocess.DEVNULL)
-    
+    # 2. Compile Windows resources and executable
     sources = [
         "vendor/imgui/imgui.cpp",
         "vendor/imgui/imgui_draw.cpp",
@@ -74,8 +73,7 @@ def build():
         if fname.endswith(".cpp") and fname != "main.cpp":
             sources.append(os.path.join("src", fname))
 
-    if os.path.exists("res/resource.o"):
-        sources.append("res/resource.o")
+    sources.append(compile_resources())
 
     includes = [
         "-Ivendor",
@@ -95,6 +93,7 @@ def build():
         "-limm32",
         "-lgdi32",
         "-lshell32",
+        "-lwinmm",
     ]
     
     target_exe = "dist/sc2_expo/sc2_expo.exe"
@@ -209,12 +208,14 @@ def build_tests():
         "src/lock_window.cpp",
         "src/settings_window.cpp",
         "src/toast_window.cpp",
+        "src/toast_sound.cpp",
         "vendor/imgui/imgui.cpp",
         "vendor/imgui/imgui_draw.cpp",
         "vendor/imgui/imgui_tables.cpp",
         "vendor/imgui/imgui_widgets.cpp",
         "vendor/imgui/backends/imgui_impl_win32.cpp",
         "vendor/imgui/backends/imgui_impl_dx11.cpp",
+        compile_resources(),
     ]
     
     includes = [
@@ -235,6 +236,7 @@ def build_tests():
         "-lwinhttp",
         "-limm32",
         "-lshell32",
+        "-lwinmm",
     ]
     
     output_exe = "test_runner.exe"

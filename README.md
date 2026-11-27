@@ -38,7 +38,7 @@
    - 过去事件灰度显示，当前/即将到来事件绿色高亮，并在表格中自动居中滚动。
    - 支持地图分支版本一键切换（如 `往日神庙-A / B`、`虚空撕裂-左 / 右`），提供界面切换按钮与全局热键。
 4. **红点与关键目标全屏悬浮 Toast 提醒**:
-   - 在红点或目标波次到达前 30 秒，屏幕底部中央自动弹出醒目的半透明 Toast 警告框。
+   - 红点或目标波次进入预警时间窗口时自动弹出半透明 Toast。可在设置中将提前时间设为 5–30 秒，默认 30 秒。
    - 采用独立 Win32 分层原生窗体（`SC2ToastOverlayNative`），具备 100% 穿透特性。
    - 支持在设置中自由调整垂直屏幕高度比例（`toast_position_y`）、尺寸缩放比例（`toast_scale`）与显示持续时长。
    - 显示事件倒计时、波次描述、科技等级（T1~T7）以及敌方兵种组成图标与混合体数量。
@@ -68,9 +68,11 @@
    - 窗体尺寸大幅扩展至 **380 × 600**，布局宽裕舒适，所有滑动条、调色器、提示说明与按钮完整展示，不出现任何截断。
    - 支持滑动条实时动态调整主窗宽度 (基准 180，按分辨率比例自适应)、主窗高度 (基准 350)、表格高度 (基准 235)，调节即时联动原生主窗。
    - 支持文字字体缩放滑块（`font_scale` 0.8x ~ 2.8x，步长 0.1x，高分屏超大字号支持，排版自适应折行）。
-   - 支持 Toast 垂直显示位置（默认 0.18）、Toast 整体尺寸缩放（默认 1.43x）、显示持续秒数调节。
+   - 支持设置波次预警提前时间（5–30 秒）、Toast 垂直显示位置（默认 0.18）、Toast 整体尺寸缩放（默认 1.43x）和显示持续时间。
    - **Toast 颜色深度自定义**：新增 **Toast 文字颜色** (`toast_text_color`) 与 **Toast 边框颜色** (`toast_border_color`) 实时调色盘选择，支持点击色块开启完整调色板调节。
    - 提供 `[ 测试 Toast 效果 ]` 按钮，一键在屏幕上直观预览当前设置下的 Toast 颜色、缩放与垂直位置效果。
+   - 「启用 Toast 提示音」默认关闭。开启后可选择 7 种内置音效，点击「测试 Toast 效果」试听。音效随 EXE 打包，可离线播放。
+   - 音效来源：[Correct Answer GameShow](https://www.myinstants.com/en/instant/correct-answer-gameshow/)、[GTA V Notification](https://www.myinstants.com/en/instant/gta-v-notification-96319/)、[Asian Meme Huh?](https://www.myinstants.com/en/instant/asian-meme-huh-49043/)、[Buzzer](https://www.myinstants.com/en/instant/buzzer-89244/)、[Gunshot Meme](https://www.myinstants.com/en/instant/gunshot-meme-85218/)、[Metal Gear Alert](https://www.myinstants.com/en/instant/metal-gear-alert-sound-effect-82026/)、[Enemy Spotted](https://www.myinstants.com/en/instant/enemy-spotted/)。
    - 提供 `[ 保存设置 ]` 持久化到 `config.json` 与 `[ 恢复默认 ]` 一键复原全部标准默认值。
    - 移除了所有在非 Emoji 字体下会渲染成问号 `?` 的字符，界面文字干净规范。
 

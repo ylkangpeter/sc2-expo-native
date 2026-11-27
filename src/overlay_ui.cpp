@@ -176,32 +176,22 @@ void OverlayUI::TriggerToast(const ScheduleRow& row, float duration) {
 
 void OverlayUI::CheckWaveToastAlert(const Sc2GameState& state) {
     const auto& cfg = AppConfig::Instance();
-    if (!cfg.toast_allowed) return;
     if (state.screen_state != "in_game" || state.current_seconds <= 0) return;
+    auto& toast = ToastWindow::Instance();
+    if (!cfg.toast_allowed || !toast.CanShowWaveAlert(state.current_seconds >= m_last_toast_seconds)) return;
 
     const auto& schedule = ScheduleManager::Instance().GetSchedule(m_current_map);
-    if (schedule.empty()) return;
-
-    int active_row = -1;
-    int active_seconds = -1;
-    for (int i = 0; i < (int)schedule.size(); ++i) {
-        if (schedule[i].seconds >= state.current_seconds) {
-            active_row = i;
-            active_seconds = schedule[i].seconds;
-            break;
+    const ScheduleRow* next_alert = nullptr;
+    for (const auto& row : schedule) {
+        if (row.seconds <= state.current_seconds || row.seconds <= m_last_toast_seconds) continue;
+        if (row.seconds - state.current_seconds <= cfg.time_alert_seconds &&
+            (!next_alert || row.seconds < next_alert->seconds)) {
+            next_alert = &row;
         }
     }
-    if (active_row == -1 && !schedule.empty()) {
-        active_row = (int)schedule.size() - 1;
-        active_seconds = schedule.back().seconds;
-    }
-
-    if (active_row >= 0 && active_seconds > 0) {
-        int diff = active_seconds - state.current_seconds;
-        if (diff > 0 && diff <= cfg.time_alert_seconds && m_last_toast_seconds != active_seconds && !ToastWindow::Instance().IsActive()) {
-            TriggerToast(schedule[active_row], (float)cfg.toast_duration_ms / 1000.0f);
-            m_last_toast_seconds = active_seconds;
-        }
+    if (next_alert) {
+        toast.ShowWaveAlert(*next_alert, m_current_troop, static_cast<float>(cfg.toast_duration_ms) / 1000.0f);
+        m_last_toast_seconds = next_alert->seconds;
     }
 }
 
@@ -270,15 +260,14 @@ void OverlayUI::Render(float delta_time) {
     SyncGameState(state, delta_time);
 
     // 2. Render Windows
-    RenderMainHUD(delta_time);
+    RenderMainHUD(state);
     if (m_show_commander_selector) {
         RenderCommanderSelector(delta_time);
     }
 }
 
-void OverlayUI::RenderMainHUD(float delta_time) {
+void OverlayUI::RenderMainHUD(const Sc2GameState& state) {
     auto& cfg = AppConfig::Instance();
-    Sc2GameState state = Sc2Client::Instance().GetState();
     ImGuiIO& io = ImGui::GetIO();
 
     float font_scale = cfg.font_scale > 0.5f ? cfg.font_scale : 1.0f;

@@ -13,24 +13,30 @@ public:
     void Shutdown();
 
     void ShowToast(const ScheduleRow& row, const std::string& current_troop, float duration = 8.0f);
+    void ShowWaveAlert(const ScheduleRow& row, const std::string& current_troop, float duration);
     void ShowTestToast();
     void Hide();
     void HideGameToast();
     void Update(float delta_time);
 
     bool IsActive() const { return m_active; }
+    bool CanShowWaveAlert(bool previous_wave_started) const {
+        return !m_active || (m_kind == Kind::WaveAlert && previous_wave_started);
+    }
 
 private:
+    enum class Kind { Manual, WaveAlert, Preview };
+
     ToastWindow() = default;
     ~ToastWindow() { Shutdown(); }
 
     void RenderToast();
-    void ShowToast(const ScheduleRow& row, const std::string& current_troop, float duration, bool is_preview);
+    void ShowToast(const ScheduleRow& row, const std::string& current_troop, float duration, Kind kind);
 
     HWND m_hwnd = nullptr;
     HINSTANCE m_hInstance = nullptr;
     bool m_active = false;
-    bool m_is_preview = false;
+    Kind m_kind = Kind::Manual;
     float m_remaining_time = 0.0f;
 
     std::string m_time_text;

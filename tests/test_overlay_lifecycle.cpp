@@ -156,7 +156,58 @@ void TestOverlayLifecycle() {
     frame(false, 4.1f);
     TEST_ASSERT(!toast.IsActive(), "Visible/hidden updates must expire the original toast after eight seconds without replacement");
 
+    cfg.time_alert_seconds = 5;
+    set_state(234, "in_game", true, "天界封锁");
+    frame(true, 0.0f);
+    TEST_ASSERT(!toast.IsActive(), "A five-second warning must not fire with six seconds remaining");
+    set_state(235, "in_game", false, "天界封锁");
+    frame(false, 0.0f);
+    TEST_ASSERT(!toast.IsActive(), "Hidden HUD must respect the hidden reminder setting");
+    cfg.toast_allowed = false;
+    frame(true, 0.0f);
+    TEST_ASSERT(!toast.IsActive(), "Disabled notifications must not show a due wave warning");
+    cfg.toast_allowed = true;
+    frame(true, 0.0f);
+    TEST_ASSERT(toast.IsActive(), "A five-second warning must fire at the configured boundary");
     toast.Hide();
+    cfg.time_alert_seconds = 30;
+    frame(true, 0.0f);
+    TEST_ASSERT(!toast.IsActive(), "Changing the lead time must not repeat a wave already announced");
+    set_state(240, "in_game", true, "天界封锁");
+    frame(true, 0.0f);
+    TEST_ASSERT(!toast.IsActive(), "A wave starting now must not trigger an advance warning");
+
+    cfg.toast_when_hidden = true;
+    set_state(150, "in_game", true);
+    frame(false, 0.0f);
+    TEST_ASSERT(toast.IsActive(), "The 3:00 wave must warn at 2:30 with a 30-second lead");
+    set_state(164, "in_game");
+    frame(false, 8.0f);
+    TEST_ASSERT(!toast.IsActive(), "The 3:15 wave must not alert 31 seconds early");
+    set_state(165, "in_game");
+    frame(false, 0.0f);
+    TEST_ASSERT(toast.IsActive(), "An already announced future wave must not block the next wave's warning");
+
+    set_state(175, "in_game", true);
+    frame(false, 0.0f);
+    frame(false, 0.1f);
+    toast.Hide();
+    frame(false, 0.0f);
+    TEST_ASSERT(toast.IsActive(), "A second due warning must not immediately replace the first on consecutive frames");
+
+    cfg.time_alert_seconds = 5;
+    cfg.toast_duration_ms = 15000;
+    set_state(1295, "in_game", true, "虚空降临");
+    frame(false, 0.0f);
+    TEST_ASSERT(toast.IsActive(), "The 21:40 wave must warn at 21:35");
+    set_state(1303, "in_game", false, "虚空降临");
+    frame(false, 8.0f);
+    set_state(1311, "in_game", false, "虚空降临");
+    frame(false, 8.0f);
+    TEST_ASSERT(toast.IsActive(), "The 21:48 wave must replace a still-visible automatic warning at 21:43");
+
+    toast.Hide();
+    cfg.toast_when_hidden = false;
     mutators.ResetAlerts();
 
     // Verify high-DPI (e.g. 2.0x 4K) and maximum font scale (2.8x) rendering stability

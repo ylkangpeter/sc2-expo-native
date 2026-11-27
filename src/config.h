@@ -4,6 +4,7 @@
 #include <vector>
 #include <unordered_map>
 #include <nlohmann/json.hpp>
+#include "toast_sound.h"
 
 struct ArtifactPos {
     float x_ratio = 0.0f;
@@ -50,6 +51,8 @@ struct AppConfig {
     // Toast configuration
     bool toast_allowed = true;
     bool toast_when_hidden = false; // Trigger wave toast even when main window is hidden
+    bool toast_sound_enabled = false;
+    std::string toast_sound_id = ToastSound::options.front().id;
     int toast_duration_ms = 8000;
     float toast_position_y = 0.18f; // ratio from top of screen
     float toast_scale = 1.43f;
@@ -58,8 +61,9 @@ struct AppConfig {
     std::vector<float> toast_text_color = { 0.0f, 0.86f, 1.0f }; // Bright cyan RGB [0..1]
     std::vector<float> toast_border_color = { 0.0f, 0.75f, 1.0f }; // Bright cyan RGB [0..1]
 
-    // Time alert threshold in seconds
-    int time_alert_seconds = 30;
+    static constexpr int min_time_alert_seconds = 5;
+    static constexpr int max_time_alert_seconds = 30;
+    int time_alert_seconds = max_time_alert_seconds;
 
     // Mutator alert configuration
     int mutator_alert_seconds = 30;

@@ -179,13 +179,15 @@ void AppConfig::ResetToResolutionDefaults(int screen_w, int screen_h) {
     table_font_size = 13;
     toast_allowed = true;
     toast_when_hidden = false;
+    toast_sound_enabled = false;
+    toast_sound_id = ToastSound::options.front().id;
     toast_position_y = 0.18f;
     toast_duration_ms = 8000;
     toast_show_border = true;
     toast_opacity = 1.0f;
     toast_text_color = { 0.0f, 0.86f, 1.0f };
     toast_border_color = { 0.0f, 0.75f, 1.0f };
-    time_alert_seconds = 30;
+    time_alert_seconds = max_time_alert_seconds;
     mutator_alert_seconds = 30;
     mutator_duration_seconds = 5;
     mutator_toast_position_y = 0.70f;
@@ -257,9 +259,20 @@ bool AppConfig::Load(const std::string& path) {
         if (j.contains("table_height")) table_height = j["table_height"].get<int>();
         if (j.contains("table_font_size")) table_font_size = j["table_font_size"].get<int>();
         if (j.contains("font_scale")) font_scale = j["font_scale"].get<float>();
-        if (j.contains("time_alert_seconds")) time_alert_seconds = j["time_alert_seconds"].get<int>();
+        const auto alert_seconds = j.find("time_alert_seconds");
+        time_alert_seconds = max_time_alert_seconds;
+        if (alert_seconds != j.end() && alert_seconds->is_number_integer()) {
+            time_alert_seconds = static_cast<int>(std::clamp(alert_seconds->get<double>(),
+                static_cast<double>(min_time_alert_seconds), static_cast<double>(max_time_alert_seconds)));
+        }
         if (j.contains("toast_allowed")) toast_allowed = j["toast_allowed"].get<bool>();
         if (j.contains("toast_when_hidden")) toast_when_hidden = j["toast_when_hidden"].get<bool>();
+        const auto sound_enabled = j.find("toast_sound_enabled");
+        toast_sound_enabled = sound_enabled != j.end() && sound_enabled->is_boolean() && sound_enabled->get<bool>();
+        const auto sound_id = j.find("toast_sound_id");
+        toast_sound_id = sound_id != j.end() && sound_id->is_string()
+            ? ToastSound::GetOption(sound_id->get_ref<const std::string&>()).id
+            : ToastSound::options.front().id;
         if (j.contains("toast_position_y")) toast_position_y = j["toast_position_y"].get<float>();
         if (j.contains("toast_scale")) toast_scale = j["toast_scale"].get<float>();
         if (j.contains("toast_duration_ms")) toast_duration_ms = j["toast_duration_ms"].get<int>();
@@ -356,9 +369,11 @@ bool AppConfig::Save(const std::string& path) const {
         j["table_height"] = table_height;
         j["table_font_size"] = table_font_size;
         j["font_scale"] = font_scale;
-        j["time_alert_seconds"] = time_alert_seconds;
+        j["time_alert_seconds"] = std::clamp(time_alert_seconds, min_time_alert_seconds, max_time_alert_seconds);
         j["toast_allowed"] = toast_allowed;
         j["toast_when_hidden"] = toast_when_hidden;
+        j["toast_sound_enabled"] = toast_sound_enabled;
+        j["toast_sound_id"] = ToastSound::GetOption(toast_sound_id).id;
         j["toast_position_y"] = toast_position_y;
         j["toast_scale"] = toast_scale;
         j["toast_duration_ms"] = toast_duration_ms;

@@ -71,10 +71,14 @@ void ToastWindow::Shutdown() {
 }
 
 void ToastWindow::ShowToast(const ScheduleRow& row, const std::string& current_troop, float duration) {
-    ShowToast(row, current_troop, duration, false);
+    ShowToast(row, current_troop, duration, Kind::Manual);
 }
 
-void ToastWindow::ShowToast(const ScheduleRow& row, const std::string& current_troop, float duration, bool is_preview) {
+void ToastWindow::ShowWaveAlert(const ScheduleRow& row, const std::string& current_troop, float duration) {
+    ShowToast(row, current_troop, duration, Kind::WaveAlert);
+}
+
+void ToastWindow::ShowToast(const ScheduleRow& row, const std::string& current_troop, float duration, Kind kind) {
     const auto& cfg = AppConfig::Instance();
     if (!cfg.toast_allowed) return;
 
@@ -92,9 +96,10 @@ void ToastWindow::ShowToast(const ScheduleRow& row, const std::string& current_t
     }
 
     m_remaining_time = duration > 0.0f ? duration : (float)cfg.toast_duration_ms / 1000.0f;
-    m_is_preview = is_preview;
+    m_kind = kind;
     m_active = true;
     RenderToast();
+    if (m_hwnd && cfg.toast_sound_enabled) ToastSound::Play(cfg.toast_sound_id);
 }
 
 void ToastWindow::ShowTestToast() {
@@ -102,12 +107,12 @@ void ToastWindow::ShowTestToast() {
     test_row.time_text = "03:00";
     test_row.event_text = "进攻波次预警 (Toast 预览测试)";
     test_row.tier = "T1";
-    ShowToast(test_row, "", 6.0f, true);
+    ShowToast(test_row, "", 6.0f, Kind::Preview);
 }
 
 void ToastWindow::Hide() {
     m_active = false;
-    m_is_preview = false;
+    m_kind = Kind::Manual;
     m_remaining_time = 0.0f;
     if (m_hwnd) {
         ShowWindow(m_hwnd, SW_HIDE);
@@ -115,7 +120,7 @@ void ToastWindow::Hide() {
 }
 
 void ToastWindow::HideGameToast() {
-    if (!m_is_preview) Hide();
+    if (m_kind != Kind::Preview) Hide();
 }
 
 void ToastWindow::Update(float delta_time) {

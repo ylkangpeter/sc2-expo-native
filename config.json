@@ -23,6 +23,8 @@
     "time_alert_seconds": 30,
     "toast_allowed": true,
     "toast_when_hidden": false,
+    "toast_sound_enabled": false,
+    "toast_sound_id": "correct-answer",
     "toast_position_y": 0.18,
     "toast_scale": 1.43,
     "toast_duration_ms": 8000,
