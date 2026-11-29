@@ -170,10 +170,6 @@ void OverlayUI::ToggleCommanderSelector() {
     SetCommanderSelectorOpen(!m_show_commander_selector);
 }
 
-void OverlayUI::TriggerToast(const ScheduleRow& row, float duration) {
-    ToastWindow::Instance().ShowToast(row, m_current_troop, duration);
-}
-
 void OverlayUI::CheckWaveToastAlert(const Sc2GameState& state) {
     const auto& cfg = AppConfig::Instance();
     if (state.screen_state != "in_game" || state.current_seconds <= 0) return;
@@ -487,22 +483,25 @@ void OverlayUI::RenderMainHUD(const Sc2GameState& state) {
 
                 ImGui::TableSetColumnIndex(0);
                 ImGui::PushStyleColor(ImGuiCol_Text, text_color);
-                ImGui::Text("%s", row.time_text.c_str());
-                if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0)) {
-                    TriggerToast(row);
+                if (m_locked) {
+                    ImGui::TextUnformatted(row.time_text.c_str());
+                } else {
+                    ImGui::PushID(i);
+                    const std::string label = row.time_text + "###ScheduleRow";
+                    constexpr ImGuiSelectableFlags row_flags = ImGuiSelectableFlags_SpanAllColumns |
+                                                               ImGuiSelectableFlags_AllowDoubleClick;
+                    if (ImGui::Selectable(label.c_str(), false, row_flags) &&
+                        ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+                        ToastWindow::Instance().ShowPreview(row, m_current_troop);
+                    }
+                    ImGui::PopID();
                 }
 
                 ImGui::TableSetColumnIndex(1);
                 ImGui::TextUnformatted(row.event_text.c_str());
-                if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0)) {
-                    TriggerToast(row);
-                }
 
                 ImGui::TableSetColumnIndex(2);
                 ImGui::TextUnformatted(row.tier.c_str());
-                if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0)) {
-                    TriggerToast(row);
-                }
 
                 ImGui::PopStyleColor();
 

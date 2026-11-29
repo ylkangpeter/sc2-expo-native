@@ -1,8 +1,20 @@
 #pragma once
 
 #include <d3d11.h>
+#include <cstdint>
 #include <string>
 #include <unordered_map>
+#include <vector>
+
+struct LayeredIcon {
+    int width = 0;
+    int height = 0;
+    std::vector<uint32_t> pixels; // Premultiplied BGRA
+
+    void BlendOnto(uint32_t* target, int target_width, int target_height, int x, int y) const;
+};
+
+LayeredIcon LoadLayeredIcon(const std::string& path, int width, int height);
 
 struct TextureData {
     ID3D11ShaderResourceView* srv = nullptr;

@@ -25,8 +25,6 @@ public:
     void ToggleArtifact();
     void ToggleMapVariant();
 
-    void TriggerToast(const ScheduleRow& row, float duration = 10.0f);
-
     bool IsCommanderSelectorOpen() const { return m_show_commander_selector; }
     void ToggleCommanderSelector();
     void SetCommanderSelectorOpen(bool open);

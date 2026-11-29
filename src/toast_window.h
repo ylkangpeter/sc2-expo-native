@@ -14,6 +14,7 @@ public:
 
     void ShowToast(const ScheduleRow& row, const std::string& current_troop, float duration = 8.0f);
     void ShowWaveAlert(const ScheduleRow& row, const std::string& current_troop, float duration);
+    void ShowPreview(const ScheduleRow& row, const std::string& current_troop, float duration = 0.0f);
     void ShowTestToast();
     void Hide();
     void HideGameToast();

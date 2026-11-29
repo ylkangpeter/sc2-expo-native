@@ -1,10 +1,11 @@
 #include "toast_window.h"
 #include "toast_sound.h"
 #include "config.h"
+#include "texture_loader.h"
 #include "troop_manager.h"
-#include <iostream>
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 static std::wstring Utf8ToWide(const std::string& str) {
     if (str.empty()) return L"";
@@ -79,9 +80,13 @@ void ToastWindow::ShowWaveAlert(const ScheduleRow& row, const std::string& curre
     ShowToast(row, current_troop, duration, Kind::WaveAlert);
 }
 
+void ToastWindow::ShowPreview(const ScheduleRow& row, const std::string& current_troop, float duration) {
+    ShowToast(row, current_troop, duration, Kind::Preview);
+}
+
 void ToastWindow::ShowToast(const ScheduleRow& row, const std::string& current_troop, float duration, Kind kind) {
     const auto& cfg = AppConfig::Instance();
-    if (!cfg.toast_allowed) return;
+    if (!cfg.toast_allowed && kind != Kind::Preview) return;
 
     m_time_text = row.time_text;
     m_event_text = row.event_text;
@@ -105,10 +110,11 @@ void ToastWindow::ShowToast(const ScheduleRow& row, const std::string& current_t
 
 void ToastWindow::ShowTestToast() {
     ScheduleRow test_row;
-    test_row.time_text = "03:00";
-    test_row.event_text = "进攻波次预警 (Toast 预览测试)";
-    test_row.tier = "T1";
-    ShowToast(test_row, "", 6.0f, Kind::Preview);
+    test_row.time_text = "18:00";
+    test_row.event_text = "红点-左上 (Toast 预览)";
+    test_row.tier = "T5";
+    test_row.hybrids = {{"hybridnemesis", 1}, {"hybriddestroyer", 3}, {"hybridbehemoth", 1}};
+    ShowPreview(test_row, "", 6.0f);
 }
 
 void ToastWindow::Hide() {
@@ -137,13 +143,60 @@ void ToastWindow::RenderToast() {
     const auto& cfg = AppConfig::Instance();
 
     float scale = (cfg.toast_scale > 0.3f && cfg.toast_scale < 3.0f) ? cfg.toast_scale : 1.0f;
-    int base_w = 460;
-    int base_h = 56;
-    int width = (int)((float)base_w * scale);
-    int height = (int)((float)base_h * scale);
-
     int screen_w = GetSystemMetrics(SM_CXSCREEN);
     int screen_h = GetSystemMetrics(SM_CYSCREEN);
+    const int max_width = std::max(1, screen_w - 20);
+    const int padding = std::min(static_cast<int>(15 * scale), max_width / 4);
+    const int icon_size = static_cast<int>(28 * scale);
+    const int count_gap = static_cast<int>(3 * scale);
+    const int icon_gap = static_cast<int>(8 * scale);
+    const int text_height = static_cast<int>(56 * scale);
+
+    HDC hdcScreen = GetDC(nullptr);
+    HDC hdcMem = CreateCompatibleDC(hdcScreen);
+    if (!hdcMem) {
+        ReleaseDC(nullptr, hdcScreen);
+        return;
+    }
+    HFONT hFont = CreateFontW(
+        static_cast<int>(24 * scale), 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
+        DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+        CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Segoe UI"
+    );
+    HGDIOBJ hOldFont = SelectObject(hdcMem, hFont);
+    constexpr UINT text_flags = DT_SINGLELINE | DT_NOPREFIX;
+
+    std::string text = "[ " + m_time_text + " ]  " + m_event_text;
+    if (!m_tier_text.empty()) text += "  [" + m_tier_text + "]";
+    const std::wstring wide_text = Utf8ToWide(text);
+    RECT text_measure{};
+    DrawTextW(hdcMem, wide_text.c_str(), -1, &text_measure, text_flags | DT_CALCRECT);
+
+    struct HybridLabel {
+        LayeredIcon icon;
+        std::wstring count;
+        int width;
+    };
+    std::vector<HybridLabel> hybrids;
+    int hybrids_width = 0;
+    for (const auto& [name, count] : m_hybrid_icons) {
+        auto icon = LoadLayeredIcon("ico/troops/hybrid/" + name + ".webp", icon_size, icon_size);
+        if (icon.pixels.empty()) continue;
+
+        std::wstring label = L"×" + std::to_wstring(count);
+        RECT count_measure{};
+        DrawTextW(hdcMem, label.c_str(), -1, &count_measure, text_flags | DT_CALCRECT);
+        const int label_width = icon_size + count_gap + count_measure.right;
+        if (!hybrids.empty()) hybrids_width += icon_gap;
+        hybrids_width += label_width;
+        hybrids.push_back({std::move(icon), std::move(label), label_width});
+    }
+
+    const int text_gap = hybrids.empty() ? 0 : padding;
+    const int content_width = text_measure.right + text_gap + hybrids_width;
+    const bool wrap_icons = !hybrids.empty() && content_width + 2 * padding > max_width;
+    const int width = std::min(max_width, std::max(static_cast<int>(460 * scale), content_width + 2 * padding));
+    const int height = text_height + (wrap_icons ? icon_size + icon_gap : 0);
     int toast_x = (screen_w - width) / 2;
     int toast_y = (int)((float)screen_h * cfg.toast_position_y);
 
@@ -151,9 +204,6 @@ void ToastWindow::RenderToast() {
     if (toast_x < 10) toast_x = 10;
     if (toast_y < 10) toast_y = 10;
     if (toast_y + height > screen_h - 10) toast_y = screen_h - height - 10;
-
-    HDC hdcScreen = GetDC(NULL);
-    HDC hdcMem = CreateCompatibleDC(hdcScreen);
 
     BITMAPINFO bmi = {};
     bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
@@ -165,6 +215,13 @@ void ToastWindow::RenderToast() {
 
     void* pBits = nullptr;
     HBITMAP hBitmap = CreateDIBSection(hdcMem, &bmi, DIB_RGB_COLORS, &pBits, NULL, 0);
+    if (!hBitmap) {
+        SelectObject(hdcMem, hOldFont);
+        DeleteObject(hFont);
+        DeleteDC(hdcMem);
+        ReleaseDC(nullptr, hdcScreen);
+        return;
+    }
     HGDIOBJ hOldBmp = SelectObject(hdcMem, hBitmap);
 
     // 1. Fill smooth rounded dark background with alpha into pBits
@@ -196,25 +253,18 @@ void ToastWindow::RenderToast() {
         }
     }
 
-    // 2. Draw text using GDI
-    SetBkMode(hdcMem, TRANSPARENT);
-
-    int font_h = (int)(24.0f * scale);
-    HFONT hFont = CreateFontW(
-        font_h, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
-        DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-        CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Segoe UI"
-    );
-    HGDIOBJ hOldFont = SelectObject(hdcMem, hFont);
-
-    // Compose display text
-    std::string text_str = "[ " + m_time_text + " ]  " + m_event_text;
-    if (!m_tier_text.empty()) {
-        text_str += "  [" + m_tier_text + "]";
+    const int inline_x = (width - content_width) / 2 + text_measure.right + text_gap;
+    const int icon_x = wrap_icons ? std::max(padding, (width - hybrids_width) / 2) : inline_x;
+    const int icon_y = wrap_icons ? text_height : (text_height - icon_size) / 2;
+    int x = icon_x;
+    for (const auto& hybrid : hybrids) {
+        if (x + hybrid.width > width - padding) break;
+        hybrid.icon.BlendOnto(pixels, width, height, x, icon_y);
+        x += hybrid.width + icon_gap;
     }
-    std::wstring wtext = Utf8ToWide(text_str);
 
-    RECT rcText = { 15, 0, width - 15, height };
+    // Draw the event text and counts with the configured text color.
+    SetBkMode(hdcMem, TRANSPARENT);
     float text_r = (cfg.toast_text_color.size() >= 3) ? cfg.toast_text_color[0] : 0.0f;
     float text_g = (cfg.toast_text_color.size() >= 3) ? cfg.toast_text_color[1] : 0.86f;
     float text_b = (cfg.toast_text_color.size() >= 3) ? cfg.toast_text_color[2] : 1.0f;
@@ -222,7 +272,19 @@ void ToastWindow::RenderToast() {
     uint8_t tg = (uint8_t)std::clamp((int)(text_g * 255.0f), 0, 255);
     uint8_t tb = (uint8_t)std::clamp((int)(text_b * 255.0f), 0, 255);
     SetTextColor(hdcMem, RGB(tr, tg, tb));
-    DrawTextW(hdcMem, wtext.c_str(), -1, &rcText, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
+    const int text_right = (wrap_icons || hybrids.empty()) ? width - padding : icon_x - text_gap;
+    const int text_left = (wrap_icons || hybrids.empty()) ? padding : text_right - text_measure.right;
+    RECT rcText = { text_left, 0, text_right, text_height };
+    DrawTextW(hdcMem, wide_text.c_str(), -1, &rcText, text_flags | DT_VCENTER | DT_CENTER | DT_END_ELLIPSIS);
+
+    x = icon_x;
+    for (const auto& hybrid : hybrids) {
+        if (x + hybrid.width > width - padding) break;
+        RECT count_rect = { x + icon_size + count_gap, icon_y, x + hybrid.width, icon_y + icon_size };
+        DrawTextW(hdcMem, hybrid.count.c_str(), -1, &count_rect, text_flags | DT_VCENTER | DT_LEFT);
+        x += hybrid.width + icon_gap;
+    }
+    GdiFlush();
 
     // Ensure drawn GDI text has proper non-zero alpha in the 32-bit DIB
     for (int y = 0; y < height; ++y) {

@@ -12,6 +12,7 @@
 #undef private
 
 #include "imgui.h"
+#include "imgui_internal.h"
 #include "overlay_ui.h"
 #include "toast_window.h"
 #include "test_assert.h"
@@ -87,7 +88,7 @@ void TestOverlayLifecycle() {
     ScheduleRow manual_row;
     manual_row.time_text = "03:00";
     manual_row.event_text = "Manual wave reminder";
-    overlay.TriggerToast(manual_row, 8.0f);
+    toast.ShowToast(manual_row, "", 8.0f);
     set_state(0, "unknown", false, "天界封锁");
     frame(false, 0.016f);
     TEST_ASSERT(!toast.IsActive(), "Leaving the game must still hide gameplay toasts");
@@ -137,7 +138,7 @@ void TestOverlayLifecycle() {
     TEST_ASSERT(toast.IsActive(), "Confirmed new game must rearm wave toasts");
 
     // A real session/map change clears the old slot before checking the new wave.
-    overlay.TriggerToast(manual_row, 1.0f);
+    toast.ShowToast(manual_row, "", 1.0f);
     set_state(239, "in_game", true, "天界封锁");
     frame(false, 0.0f);
     cfg.toast_when_hidden = false;
@@ -149,7 +150,7 @@ void TestOverlayLifecycle() {
     // Another wave is already eligible, so a premature release would replace it.
     set_state(182, "in_game", true, "往日神庙-B");
     frame(false, 0.0f);
-    overlay.TriggerToast(manual_row, 8.0f);
+    toast.ShowToast(manual_row, "", 8.0f);
     for (int i = 0; i < 4; ++i) frame(true, 1.0f);
     TEST_ASSERT(toast.IsActive(), "Eight-second toast must still occupy the slot after four visible seconds");
     overlay.CheckWaveToastAlert(client.GetState());
@@ -209,6 +210,45 @@ void TestOverlayLifecycle() {
     toast.Hide();
     cfg.toast_when_hidden = false;
     mutators.ResetAlerts();
+
+    // Double-click the empty tier cell on the 3:15 row, away from the text hit boxes.
+    cfg.font_scale = 1.0f;
+    cfg.main_window_width = 250;
+    cfg.table_height = 205;
+    cfg.toast_allowed = false;
+    cfg.toast_duration_ms = 4000;
+    set_state(0, "unknown");
+    overlay.SetLocked(true);
+    frame(true, 0.016f);
+    frame(true, 0.016f);
+    auto* hud = ImGui::FindWindowByName("MainHUD");
+    const auto* table = ImGui::TableFindByID(hud->GetID("ScheduleTable"));
+    const float row_height = ImGui::GetTextLineHeight() + 2 * ImGui::GetStyle().CellPadding.y;
+    const auto& tier_column = table->Columns[2];
+    io.AddMousePosEvent((tier_column.MinX + tier_column.MaxX) / 2, table->WorkRect.Min.y + 2.5f * row_height);
+    frame(true, 0.016f);
+    auto click_row = [&] {
+        io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+        frame(true, 0.016f);
+        io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+        frame(true, 0.016f);
+    };
+    click_row();
+    click_row();
+    TEST_ASSERT(!toast.IsActive(), "Locked rows must ignore double-clicks");
+
+    overlay.SetLocked(false);
+    frame(true, 0.5f);
+    click_row();
+    TEST_ASSERT(!toast.IsActive(), "A single click must not open a row preview");
+    click_row();
+    TEST_ASSERT(toast.IsActive(), "Double-clicking anywhere on an unlocked row must preview it even with automatic warnings disabled");
+    frame(true, 3.7f);
+    TEST_ASSERT(toast.IsActive(), "A row preview must remain visible on the desktop for the configured duration");
+    frame(true, 0.4f);
+    TEST_ASSERT(!toast.IsActive(), "A row preview must expire at the configured duration");
+    overlay.SetLocked(true);
+    cfg.toast_allowed = true;
 
     // Verify high-DPI (e.g. 2.0x 4K) and maximum font scale (2.8x) rendering stability
     cfg.font_scale = 2.8f;

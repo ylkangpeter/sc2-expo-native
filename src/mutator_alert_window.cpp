@@ -1,7 +1,7 @@
 #include "mutator_alert_window.h"
 #include "config.h"
-#include <wincodec.h>
-#include <iostream>
+#include "texture_loader.h"
+#include <utility>
 #include <algorithm>
 
 static std::wstring Utf8ToWide(const std::string& str) {
@@ -24,65 +24,7 @@ static LRESULT CALLBACK MutatorAlertWndProc(HWND hwnd, UINT msg, WPARAM wParam, 
     return DefWindowProcW(hwnd, msg, wParam, lParam);
 }
 
-struct CachedIcon {
-    int width = 0;
-    int height = 0;
-    std::vector<uint32_t> pixels; // Premultiplied BGRA
-};
-
-static std::unordered_map<std::string, CachedIcon> g_iconCache;
-
-static bool LoadIconWIC(const std::string& path, int target_w, int target_h, CachedIcon& out_icon) {
-    std::wstring wpath = Utf8ToWide(path);
-    IWICImagingFactory* pFactory = nullptr;
-    if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, NULL, CLSCTX_INPROC_SERVER,
-                                IID_IWICImagingFactory, (LPVOID*)&pFactory))) {
-        return false;
-    }
-    IWICBitmapDecoder* pDecoder = nullptr;
-    if (FAILED(pFactory->CreateDecoderFromFilename(wpath.c_str(), NULL, GENERIC_READ,
-                                                  WICDecodeMetadataCacheOnDemand, &pDecoder))) {
-        pFactory->Release();
-        return false;
-    }
-    IWICBitmapFrameDecode* pFrame = nullptr;
-    if (FAILED(pDecoder->GetFrame(0, &pFrame))) {
-        pDecoder->Release();
-        pFactory->Release();
-        return false;
-    }
-    IWICBitmapScaler* pScaler = nullptr;
-    if (FAILED(pFactory->CreateBitmapScaler(&pScaler))) {
-        pFrame->Release();
-        pDecoder->Release();
-        pFactory->Release();
-        return false;
-    }
-    pScaler->Initialize(pFrame, target_w, target_h, WICBitmapInterpolationModeCubic);
-
-    IWICFormatConverter* pConverter = nullptr;
-    if (FAILED(pFactory->CreateFormatConverter(&pConverter))) {
-        pScaler->Release();
-        pFrame->Release();
-        pDecoder->Release();
-        pFactory->Release();
-        return false;
-    }
-    pConverter->Initialize(pScaler, GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone,
-                           nullptr, 0.0, WICBitmapPaletteTypeCustom);
-
-    out_icon.width = target_w;
-    out_icon.height = target_h;
-    out_icon.pixels.resize(target_w * target_h);
-    pConverter->CopyPixels(nullptr, target_w * 4, target_w * target_h * 4, (BYTE*)out_icon.pixels.data());
-
-    pConverter->Release();
-    pScaler->Release();
-    pFrame->Release();
-    pDecoder->Release();
-    pFactory->Release();
-    return true;
-}
+static std::unordered_map<std::string, LayeredIcon> g_iconCache;
 
 MutatorAlertWindow& MutatorAlertWindow::Instance() {
     static MutatorAlertWindow instance;
@@ -127,9 +69,9 @@ void MutatorAlertWindow::Init(HINSTANCE hInstance) {
 
         // Preload icon
         std::string icon_path = "ico/mutator/" + types[i] + ".png";
-        CachedIcon cicon;
-        if (LoadIconWIC(icon_path, 28, 28, cicon)) {
-            g_iconCache[types[i]] = cicon;
+        auto icon = LoadLayeredIcon(icon_path, 28, 28);
+        if (!icon.pixels.empty()) {
+            g_iconCache[types[i]] = std::move(icon);
         }
     }
 }
@@ -267,28 +209,7 @@ void MutatorAlertWindow::RenderSlot(int slot_idx) {
     auto icon_it = g_iconCache.find(slot.type);
     if (icon_it != g_iconCache.end()) {
         const auto& icon = icon_it->second;
-        int icon_x = 10;
-        int icon_y = (height - icon.height) / 2;
-        for (int iy = 0; iy < icon.height; ++iy) {
-            for (int ix = 0; ix < icon.width; ++ix) {
-                int tx = icon_x + ix;
-                int ty = icon_y + iy;
-                if (tx >= 0 && tx < width && ty >= 0 && ty < height) {
-                    uint32_t src = icon.pixels[iy * icon.width + ix];
-                    uint8_t sa = (src >> 24) & 0xFF;
-                    if (sa == 0) continue;
-                    uint32_t dst = pixels[ty * width + tx];
-                    uint32_t inv_sa = 255 - sa;
-                    uint8_t sr = (src >> 16) & 0xFF, sg = (src >> 8) & 0xFF, sb = src & 0xFF;
-                    uint8_t da = (dst >> 24) & 0xFF, dr = (dst >> 16) & 0xFF, dg = (dst >> 8) & 0xFF, db = dst & 0xFF;
-                    uint8_t out_a = sa + (da * inv_sa + 127) / 255;
-                    uint8_t out_r = sr + (dr * inv_sa + 127) / 255;
-                    uint8_t out_g = sg + (dg * inv_sa + 127) / 255;
-                    uint8_t out_b = sb + (db * inv_sa + 127) / 255;
-                    pixels[ty * width + tx] = (out_a << 24) | (out_r << 16) | (out_g << 8) | out_b;
-                }
-            }
-        }
+        icon.BlendOnto(pixels, width, height, 10, (height - icon.height) / 2);
     }
 
     // 3. Draw text using GDI

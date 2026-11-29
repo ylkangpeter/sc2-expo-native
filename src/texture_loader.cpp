@@ -1,8 +1,64 @@
 #include "texture_loader.h"
 #include <windows.h>
 #include <wincodec.h>
-#include <iostream>
-#include <vector>
+#include <wrl/client.h>
+#include <algorithm>
+
+static std::wstring Utf8ToWide(const std::string& path) {
+    int length = MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, nullptr, 0);
+    if (length <= 0) return {};
+    std::wstring wide(length, L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, wide.data(), length);
+    wide.pop_back();
+    return wide;
+}
+
+LayeredIcon LoadLayeredIcon(const std::string& path, int width, int height) {
+    using Microsoft::WRL::ComPtr;
+    const std::wstring wide_path = Utf8ToWide(path);
+    ComPtr<IWICImagingFactory> factory;
+    ComPtr<IWICBitmapDecoder> decoder;
+    ComPtr<IWICBitmapFrameDecode> frame;
+    ComPtr<IWICBitmapScaler> scaler;
+    ComPtr<IWICFormatConverter> converter;
+
+    if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
+                                IID_PPV_ARGS(factory.GetAddressOf()))) ||
+        FAILED(factory->CreateDecoderFromFilename(wide_path.c_str(), nullptr, GENERIC_READ,
+                                                 WICDecodeMetadataCacheOnDemand, decoder.GetAddressOf())) ||
+        FAILED(decoder->GetFrame(0, frame.GetAddressOf())) ||
+        FAILED(factory->CreateBitmapScaler(scaler.GetAddressOf())) ||
+        FAILED(scaler->Initialize(frame.Get(), width, height, WICBitmapInterpolationModeCubic)) ||
+        FAILED(factory->CreateFormatConverter(converter.GetAddressOf())) ||
+        FAILED(converter->Initialize(scaler.Get(), GUID_WICPixelFormat32bppPBGRA,
+                                     WICBitmapDitherTypeNone, nullptr, 0.0, WICBitmapPaletteTypeCustom))) {
+        return {};
+    }
+
+    LayeredIcon icon{width, height, std::vector<uint32_t>(static_cast<size_t>(width) * height)};
+    if (FAILED(converter->CopyPixels(nullptr, width * 4, static_cast<UINT>(icon.pixels.size() * 4),
+                                     reinterpret_cast<BYTE*>(icon.pixels.data())))) {
+        return {};
+    }
+    return icon;
+}
+
+void LayeredIcon::BlendOnto(uint32_t* target, int target_width, int target_height, int x, int y) const {
+    for (int iy = std::max(0, -y); iy < std::min(height, target_height - y); ++iy) {
+        for (int ix = std::max(0, -x); ix < std::min(width, target_width - x); ++ix) {
+            const uint32_t src = pixels[iy * width + ix];
+            uint32_t& dst = target[(y + iy) * target_width + x + ix];
+            const uint32_t inverse_alpha = 255 - (src >> 24);
+            uint32_t result = 0;
+            for (int shift = 0; shift <= 24; shift += 8) {
+                const uint32_t source = (src >> shift) & 0xff;
+                const uint32_t background = (dst >> shift) & 0xff;
+                result |= (source + (background * inverse_alpha + 127) / 255) << shift;
+            }
+            dst = result;
+        }
+    }
+}
 
 TextureLoader& TextureLoader::Instance() {
     static TextureLoader instance;
@@ -35,10 +91,8 @@ TextureData TextureLoader::LoadTexture(const std::string& filepath) {
     if (!m_device) return result;
 
     // Convert UTF-8 path to wide string
-    int wlen = MultiByteToWideChar(CP_UTF8, 0, filepath.c_str(), -1, nullptr, 0);
-    if (wlen <= 0) return result;
-    std::wstring wpath(wlen, 0);
-    MultiByteToWideChar(CP_UTF8, 0, filepath.c_str(), -1, &wpath[0], wlen);
+    std::wstring wpath = Utf8ToWide(filepath);
+    if (wpath.empty()) return result;
 
     IWICImagingFactory* pFactory = nullptr;
     HRESULT hr = CoCreateInstance(CLSID_WICImagingFactory, NULL, CLSCTX_INPROC_SERVER,
