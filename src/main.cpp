@@ -52,6 +52,9 @@ static bool UpdateWindowPositionInMemory(HWND hwnd) {
     cfg.main_window_x = rect.left;
     cfg.main_window_y = rect.top;
     LockWindow::Instance().UpdatePosition(rect.left, rect.top);
+    ToastWindow::Instance().OnAnchorMoved();
+    MutatorAlertWindow::Instance().OnAnchorMoved();
+    SettingsWindow::Instance().OnAnchorMoved();
     return changed;
 }
 
@@ -109,14 +112,12 @@ LRESULT WINAPI WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
 
         const RECT* prc = reinterpret_cast<const RECT*>(lParam);
         if (prc) {
-            // Keep the configured base HUD dimensions intact. The suggested
-            // rectangle is the complete native window and may include the
-            // commander panel or the unlocked drag area.
+            // Keep the configured HUD dimensions intact (avoid clipping ImGui content
+            // when moving between monitors with different DPI scaling).
             SetWindowPos(hWnd, nullptr,
                          prc->left, prc->top,
-                         prc->right - prc->left,
-                         prc->bottom - prc->top,
-                         SWP_NOZORDER | SWP_NOACTIVATE);
+                         0, 0,
+                         SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
             if (UpdateWindowPositionInMemory(hWnd) && !OverlayUI::Instance().IsLocked()) {
                 ScheduleWindowPositionSave(hWnd);
             }
@@ -146,7 +147,7 @@ LRESULT WINAPI WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     case WM_TIMER:
         if (wParam == WINDOW_POSITION_SAVE_TIMER) {
             KillTimer(hWnd, WINDOW_POSITION_SAVE_TIMER);
-            if (g_window_position_dirty && AppConfig::Instance().Save()) {
+            if (g_window_position_dirty && SettingsWindow::Instance().BuildPersistedConfig().Save()) {
                 g_window_position_dirty = false;
             }
             return 0;
@@ -231,7 +232,7 @@ LRESULT WINAPI WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     case WM_DESTROY:
         KillTimer(hWnd, WINDOW_POSITION_SAVE_TIMER);
         if (g_window_position_dirty) {
-            AppConfig::Instance().Save();
+            SettingsWindow::Instance().BuildPersistedConfig().Save();
             g_window_position_dirty = false;
         }
         PostQuitMessage(0);
@@ -379,8 +380,8 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int) {
     LockWindow::Instance().SetLocked(true);
 
     ArtifactViewer::Instance().Init(hInstance);
-    ToastWindow::Instance().Init(hInstance);
-    MutatorAlertWindow::Instance().Init(hInstance);
+    ToastWindow::Instance().Init(hInstance, hwnd);
+    MutatorAlertWindow::Instance().Init(hInstance, hwnd);
     OverlayUI::Instance().Init(g_pd3dDevice, hwnd);
     Sc2Client::Instance().Start();
 
@@ -456,8 +457,8 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int) {
     ImGui_ImplWin32_Init(hwnd);
     ImGui_ImplDX11_Init(g_pd3dDevice, g_pd3dDeviceContext);
 
-    // Initialize standalone Settings Window (centered, draggable, independent DX11 context)
-    SettingsWindow::Instance().Init(hInstance, g_pd3dDevice, g_pd3dDeviceContext);
+    // Initialize standalone Settings Window (centered on main window's monitor, draggable, independent DX11 context)
+    SettingsWindow::Instance().Init(hInstance, g_pd3dDevice, g_pd3dDeviceContext, hwnd);
     ImGui::SetCurrentContext(g_mainImGuiContext);
 
     // Main Loop

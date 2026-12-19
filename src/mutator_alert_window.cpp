@@ -31,8 +31,11 @@ MutatorAlertWindow& MutatorAlertWindow::Instance() {
     return instance;
 }
 
-void MutatorAlertWindow::Init(HINSTANCE hInstance) {
+void MutatorAlertWindow::Init(HINSTANCE hInstance, HWND anchor_hwnd) {
     m_hInstance = hInstance;
+    m_anchor_hwnd = anchor_hwnd;
+    m_last_monitor = nullptr;
+    m_last_monitor_rect = {};
 
     WNDCLASSEXW wc = {
         sizeof(wc),
@@ -76,6 +79,67 @@ void MutatorAlertWindow::Init(HINSTANCE hInstance) {
     }
 }
 
+void MutatorAlertWindow::SetAnchorWindow(HWND anchor_hwnd) {
+    m_anchor_hwnd = anchor_hwnd;
+    OnAnchorMoved();
+}
+
+void MutatorAlertWindow::OnAnchorMoved() {
+    HMONITOR current_monitor = nullptr;
+    RECT current_rect = GetTargetMonitorRect(&current_monitor);
+    if (current_monitor == m_last_monitor &&
+        EqualRect(&current_rect, &m_last_monitor_rect)) {
+        return;
+    }
+
+    bool any_active = false;
+    for (size_t i = 0; i < m_slots.size(); ++i) {
+        if (m_slots[i].active && m_slots[i].hwnd) {
+            any_active = true;
+            RenderSlot(static_cast<int>(i));
+        }
+    }
+    if (!any_active) {
+        m_last_monitor = current_monitor;
+        m_last_monitor_rect = current_rect;
+    }
+}
+
+POINT MutatorAlertWindow::ComputePositionForMonitor(const RECT& monitor_rect, int width, int height,
+                                                    float x_ratio, float y_ratio) {
+    const int mon_w = std::max(1, static_cast<int>(monitor_rect.right - monitor_rect.left));
+    const int mon_h = std::max(1, static_cast<int>(monitor_rect.bottom - monitor_rect.top));
+
+    int toast_x = monitor_rect.left + static_cast<int>(static_cast<float>(mon_w) * x_ratio) - width / 2;
+    int toast_y = monitor_rect.top + static_cast<int>(static_cast<float>(mon_h) * y_ratio);
+
+    const int min_x = monitor_rect.left + 10;
+    const int max_x = std::max(min_x, static_cast<int>(monitor_rect.right) - width - 10);
+    const int min_y = monitor_rect.top + 10;
+    const int max_y = std::max(min_y, static_cast<int>(monitor_rect.bottom) - height - 10);
+
+    toast_x = std::clamp(toast_x, min_x, max_x);
+    toast_y = std::clamp(toast_y, min_y, max_y);
+    return { toast_x, toast_y };
+}
+
+RECT MutatorAlertWindow::GetTargetMonitorRect(HMONITOR* out_monitor) const {
+    HMONITOR monitor = nullptr;
+    if (m_anchor_hwnd && IsWindow(m_anchor_hwnd)) {
+        monitor = MonitorFromWindow(m_anchor_hwnd, MONITOR_DEFAULTTONEAREST);
+    }
+    if (monitor) {
+        MONITORINFO mi = {};
+        mi.cbSize = sizeof(mi);
+        if (GetMonitorInfoW(monitor, &mi)) {
+            if (out_monitor) *out_monitor = monitor;
+            return mi.rcMonitor;
+        }
+    }
+    if (out_monitor) *out_monitor = nullptr;
+    return { 0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN) };
+}
+
 void MutatorAlertWindow::Shutdown() {
     for (auto& slot : m_slots) {
         if (slot.hwnd) {
@@ -91,6 +155,9 @@ void MutatorAlertWindow::Shutdown() {
         UnregisterClassW(L"SC2MutatorAlertNative", m_hInstance);
         m_hInstance = nullptr;
     }
+    m_anchor_hwnd = nullptr;
+    m_last_monitor = nullptr;
+    m_last_monitor_rect = {};
 }
 
 void MutatorAlertWindow::ShowAlert(const std::string& type, const std::string& message, float duration, float x_ratio) {
@@ -157,15 +224,13 @@ void MutatorAlertWindow::RenderSlot(int slot_idx) {
     int width = 250;
     int height = 48;
 
-    int screen_w = GetSystemMetrics(SM_CXSCREEN);
-    int screen_h = GetSystemMetrics(SM_CYSCREEN);
-    int toast_x = (int)((float)screen_w * slot.x_ratio) - width / 2;
-    int toast_y = (int)((float)screen_h * 0.70f);
-
-    if (toast_x < 10) toast_x = 10;
-    if (toast_x + width > screen_w - 10) toast_x = screen_w - width - 10;
-    if (toast_y < 10) toast_y = 10;
-    if (toast_y + height > screen_h - 10) toast_y = screen_h - height - 10;
+    HMONITOR target_monitor = nullptr;
+    const RECT monitor_rect = GetTargetMonitorRect(&target_monitor);
+    m_last_monitor = target_monitor;
+    m_last_monitor_rect = monitor_rect;
+    const POINT toast_pos = ComputePositionForMonitor(monitor_rect, width, height, slot.x_ratio, 0.70f);
+    const int toast_x = toast_pos.x;
+    const int toast_y = toast_pos.y;
 
     HDC hdcScreen = GetDC(NULL);
     HDC hdcMem = CreateCompatibleDC(hdcScreen);

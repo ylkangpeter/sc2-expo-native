@@ -278,7 +278,8 @@ void OverlayUI::RenderMainHUD(const Sc2GameState& state) {
 
     ImGuiWindowFlags flags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
                             ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse |
-                            ImGuiWindowFlags_NoBringToFrontOnFocus;
+                            ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoScrollbar |
+                            ImGuiWindowFlags_NoScrollWithMouse;
 
     ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.10f, 0.12f, 0.15f, 0.90f));
     // Subtle clean dark border - no distracting red/green border!
@@ -518,8 +519,9 @@ void OverlayUI::RenderMainHUD(const Sc2GameState& state) {
         const auto& mutator_types = MutatorManager::Instance().GetTypes();
         int m_count = (int)mutator_types.size();
         if (m_count > 0) {
-            float icon_cell_w = (avail_w - (m_count - 1) * spacing) / (float)m_count;
-            float icon_size = std::clamp(icon_cell_w, 18.0f, 30.0f * font_scale);
+            float frame_pad = ImGui::GetStyle().FramePadding.x * 2.0f;
+            float icon_cell_w = (avail_w - (m_count - 1) * spacing) / (float)m_count - frame_pad;
+            float icon_size = std::clamp(icon_cell_w, 16.0f, 30.0f * font_scale);
             for (int mi = 0; mi < m_count; ++mi) {
                 const auto& mt = mutator_types[mi];
                 bool enabled = MutatorManager::Instance().IsMutatorEnabled(mt);
@@ -597,7 +599,8 @@ void OverlayUI::RenderCommanderSelector(float delta_time) {
 
     ImGuiWindowFlags flags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
                             ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse |
-                            ImGuiWindowFlags_NoBringToFrontOnFocus;
+                            ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoScrollbar |
+                            ImGuiWindowFlags_NoScrollWithMouse;
 
     ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.12f, 0.14f, 0.18f, 0.95f));
     ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.0f, 0.6f, 0.9f, 0.8f));

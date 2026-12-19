@@ -32,8 +32,11 @@ ToastWindow& ToastWindow::Instance() {
     return instance;
 }
 
-void ToastWindow::Init(HINSTANCE hInstance) {
+void ToastWindow::Init(HINSTANCE hInstance, HWND anchor_hwnd) {
     m_hInstance = hInstance;
+    m_anchor_hwnd = anchor_hwnd;
+    m_last_monitor = nullptr;
+    m_last_monitor_rect = {};
 
     WNDCLASSEXW wc = {
         sizeof(wc),
@@ -61,6 +64,56 @@ void ToastWindow::Init(HINSTANCE hInstance) {
     );
 }
 
+void ToastWindow::SetAnchorWindow(HWND anchor_hwnd) {
+    m_anchor_hwnd = anchor_hwnd;
+    OnAnchorMoved();
+}
+
+void ToastWindow::OnAnchorMoved() {
+    if (!m_active || !m_hwnd) return;
+    HMONITOR current_monitor = nullptr;
+    RECT current_rect = GetTargetMonitorRect(&current_monitor);
+    if (current_monitor == m_last_monitor &&
+        EqualRect(&current_rect, &m_last_monitor_rect)) {
+        return;
+    }
+    RenderToast();
+}
+
+POINT ToastWindow::ComputePositionForMonitor(const RECT& monitor_rect, int width, int height, float position_y) {
+    const int mon_w = std::max(1, static_cast<int>(monitor_rect.right - monitor_rect.left));
+    const int mon_h = std::max(1, static_cast<int>(monitor_rect.bottom - monitor_rect.top));
+
+    int toast_x = monitor_rect.left + (mon_w - width) / 2;
+    int toast_y = monitor_rect.top + static_cast<int>(static_cast<float>(mon_h) * position_y);
+
+    const int min_x = monitor_rect.left + 10;
+    const int max_x = std::max(min_x, static_cast<int>(monitor_rect.right) - width - 10);
+    const int min_y = monitor_rect.top + 10;
+    const int max_y = std::max(min_y, static_cast<int>(monitor_rect.bottom) - height - 10);
+
+    toast_x = std::clamp(toast_x, min_x, max_x);
+    toast_y = std::clamp(toast_y, min_y, max_y);
+    return { toast_x, toast_y };
+}
+
+RECT ToastWindow::GetTargetMonitorRect(HMONITOR* out_monitor) const {
+    HMONITOR monitor = nullptr;
+    if (m_anchor_hwnd && IsWindow(m_anchor_hwnd)) {
+        monitor = MonitorFromWindow(m_anchor_hwnd, MONITOR_DEFAULTTONEAREST);
+    }
+    if (monitor) {
+        MONITORINFO mi = {};
+        mi.cbSize = sizeof(mi);
+        if (GetMonitorInfoW(monitor, &mi)) {
+            if (out_monitor) *out_monitor = monitor;
+            return mi.rcMonitor;
+        }
+    }
+    if (out_monitor) *out_monitor = nullptr;
+    return { 0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN) };
+}
+
 void ToastWindow::Shutdown() {
     if (m_hwnd) {
         DestroyWindow(m_hwnd);
@@ -70,6 +123,9 @@ void ToastWindow::Shutdown() {
         UnregisterClassW(L"SC2ToastOverlayNative", m_hInstance);
         m_hInstance = nullptr;
     }
+    m_anchor_hwnd = nullptr;
+    m_last_monitor = nullptr;
+    m_last_monitor_rect = {};
 }
 
 void ToastWindow::ShowToast(const ScheduleRow& row, const std::string& current_troop, float duration) {
@@ -85,8 +141,11 @@ void ToastWindow::ShowPreview(const ScheduleRow& row, const std::string& current
 }
 
 void ToastWindow::ShowToast(const ScheduleRow& row, const std::string& current_troop, float duration, Kind kind) {
-    const auto& cfg = AppConfig::Instance();
+    const auto& cfg = (kind == Kind::Preview && m_has_preview_cfg) ? m_preview_cfg : AppConfig::Instance();
     if (!cfg.toast_allowed && kind != Kind::Preview) return;
+    if (kind != Kind::Preview) {
+        m_has_preview_cfg = false;
+    }
 
     m_time_text = row.time_text;
     m_event_text = row.event_text;
@@ -109,6 +168,18 @@ void ToastWindow::ShowToast(const ScheduleRow& row, const std::string& current_t
 }
 
 void ToastWindow::ShowTestToast() {
+    m_has_preview_cfg = false;
+    ScheduleRow test_row;
+    test_row.time_text = "18:00";
+    test_row.event_text = "红点-左上 (Toast 预览)";
+    test_row.tier = "T5";
+    test_row.hybrids = {{"hybridnemesis", 1}, {"hybriddestroyer", 3}, {"hybridbehemoth", 1}};
+    ShowPreview(test_row, "", 6.0f);
+}
+
+void ToastWindow::ShowTestToast(const AppConfig& preview_cfg) {
+    m_preview_cfg = preview_cfg;
+    m_has_preview_cfg = true;
     ScheduleRow test_row;
     test_row.time_text = "18:00";
     test_row.event_text = "红点-左上 (Toast 预览)";
@@ -121,6 +192,7 @@ void ToastWindow::Hide() {
     m_active = false;
     m_kind = Kind::Manual;
     m_remaining_time = 0.0f;
+    m_has_preview_cfg = false;
     if (m_hwnd) {
         ShowWindow(m_hwnd, SW_HIDE);
     }
@@ -140,11 +212,14 @@ void ToastWindow::Update(float delta_time) {
 
 void ToastWindow::RenderToast() {
     if (!m_hwnd) return;
-    const auto& cfg = AppConfig::Instance();
+    const auto& cfg = (m_kind == Kind::Preview && m_has_preview_cfg) ? m_preview_cfg : AppConfig::Instance();
 
     float scale = (cfg.toast_scale > 0.3f && cfg.toast_scale < 3.0f) ? cfg.toast_scale : 1.0f;
-    int screen_w = GetSystemMetrics(SM_CXSCREEN);
-    int screen_h = GetSystemMetrics(SM_CYSCREEN);
+    HMONITOR target_monitor = nullptr;
+    const RECT monitor_rect = GetTargetMonitorRect(&target_monitor);
+    m_last_monitor = target_monitor;
+    m_last_monitor_rect = monitor_rect;
+    const int screen_w = std::max(1, static_cast<int>(monitor_rect.right - monitor_rect.left));
     const int max_width = std::max(1, screen_w - 20);
     const int padding = std::min(static_cast<int>(15 * scale), max_width / 4);
     const int icon_size = static_cast<int>(28 * scale);
@@ -197,13 +272,9 @@ void ToastWindow::RenderToast() {
     const bool wrap_icons = !hybrids.empty() && content_width + 2 * padding > max_width;
     const int width = std::min(max_width, std::max(static_cast<int>(460 * scale), content_width + 2 * padding));
     const int height = text_height + (wrap_icons ? icon_size + icon_gap : 0);
-    int toast_x = (screen_w - width) / 2;
-    int toast_y = (int)((float)screen_h * cfg.toast_position_y);
-
-    // Clamp inside screen bounds
-    if (toast_x < 10) toast_x = 10;
-    if (toast_y < 10) toast_y = 10;
-    if (toast_y + height > screen_h - 10) toast_y = screen_h - height - 10;
+    const POINT toast_pos = ComputePositionForMonitor(monitor_rect, width, height, cfg.toast_position_y);
+    const int toast_x = toast_pos.x;
+    const int toast_y = toast_pos.y;
 
     BITMAPINFO bmi = {};
     bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);

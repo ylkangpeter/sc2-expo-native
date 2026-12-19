@@ -18,6 +18,9 @@
 #include "sc2_client.h"
 #include "hotkeys.h"
 #include "toast_sound.h"
+#include "toast_window.h"
+#include "mutator_alert_window.h"
+#include "settings_window.h"
 
 #include "test_assert.h"
 
@@ -845,6 +848,104 @@ void TestHotkeys() {
     DestroyWindow(window);
 }
 
+void TestMultiMonitorToastPositioning() {
+    std::cout << "Running TestMultiMonitorToastPositioning..." << std::endl;
+
+    // 1. Primary 1080p monitor
+    const RECT primary_mon = { 0, 0, 1920, 1080 };
+    POINT p = ToastWindow::ComputePositionForMonitor(primary_mon, 600, 80, 0.18f);
+    TEST_ASSERT(p.x == 660, "Toast should be horizontally centered on primary monitor");
+    TEST_ASSERT(p.y == static_cast<int>(1080 * 0.18f), "Toast y should follow configured ratio on primary monitor");
+
+    // 2. Right secondary 1440p monitor
+    const RECT right_mon = { 1920, 0, 4480, 1440 };
+    p = ToastWindow::ComputePositionForMonitor(right_mon, 600, 80, 0.25f);
+    TEST_ASSERT(p.x == 1920 + (2560 - 600) / 2, "Toast should center on right secondary monitor");
+    TEST_ASSERT(p.y == static_cast<int>(1440 * 0.25f), "Toast y should scale to right secondary monitor height");
+
+    // 3. Left secondary monitor with negative X coordinates
+    const RECT left_mon = { -1920, 0, 0, 1080 };
+    p = ToastWindow::ComputePositionForMonitor(left_mon, 600, 80, 0.20f);
+    TEST_ASSERT(p.x == -1920 + (1920 - 600) / 2, "Toast should center on left negative-X monitor");
+    TEST_ASSERT(p.y == static_cast<int>(1080 * 0.20f), "Toast y should be computed on left monitor");
+
+    // 4. Top secondary monitor with negative Y coordinates
+    const RECT top_mon = { 0, -1080, 1920, 0 };
+    p = ToastWindow::ComputePositionForMonitor(top_mon, 600, 80, 0.50f);
+    TEST_ASSERT(p.x == 660, "Toast should center on top secondary monitor");
+    TEST_ASSERT(p.y == -1080 + 540, "Toast y should offset from negative top monitor coordinate");
+
+    // 5. Clamping inside monitor bounds (including negative coordinates)
+    p = ToastWindow::ComputePositionForMonitor(left_mon, 600, 80, 0.0f);
+    TEST_ASSERT(p.y == left_mon.top + 10, "Toast y should clamp to monitor top + 10");
+    p = ToastWindow::ComputePositionForMonitor(left_mon, 600, 80, 1.0f);
+    TEST_ASSERT(p.y == left_mon.bottom - 80 - 10, "Toast y should clamp to monitor bottom - height - 10");
+    const RECT narrow_mon = { -500, 0, 0, 400 };
+    p = ToastWindow::ComputePositionForMonitor(narrow_mon, 600, 80, 0.5f);
+    TEST_ASSERT(p.x == narrow_mon.left + 10, "Wide toast should clamp to narrow monitor left + 10");
+
+    // 6. MutatorAlertWindow multi-monitor positioning
+    POINT mp = MutatorAlertWindow::ComputePositionForMonitor(left_mon, 250, 48, 0.20f, 0.70f);
+    TEST_ASSERT(mp.x == -1920 + static_cast<int>(1920 * 0.20f) - 125,
+                "Mutator toast x should map to left monitor");
+    TEST_ASSERT(mp.y == static_cast<int>(1080 * 0.70f),
+                "Mutator toast y should map to left monitor");
+    mp = MutatorAlertWindow::ComputePositionForMonitor(right_mon, 250, 48, 1.0f, 0.70f);
+    TEST_ASSERT(mp.x == right_mon.right - 250 - 10,
+                "Mutator toast x should clamp to right monitor right edge");
+
+    // 6.5 SettingsWindow multi-monitor centering and work-area height clamping
+    RECT sr = SettingsWindow::ComputeWindowRectForMonitor(left_mon, 460, 720);
+    TEST_ASSERT(sr.left == -1920 + (1920 - 460) / 2,
+                "Settings window should center horizontally on left negative-X monitor");
+    TEST_ASSERT(sr.top == (1080 - 720) / 2 && (sr.bottom - sr.top) == 720,
+                "Settings window should center vertically on left monitor");
+    const RECT short_mon = { 1920, 0, 3840, 720 };
+    sr = SettingsWindow::ComputeWindowRectForMonitor(short_mon, 460, 900);
+    TEST_ASSERT((sr.bottom - sr.top) == 700 && sr.top == 10 && sr.bottom == 710,
+                "Settings window height should clamp inside target monitor work area");
+
+    // 7. Live Win32 anchor tracking across available monitors
+    std::vector<RECT> monitors;
+    EnumDisplayMonitors(nullptr, nullptr, [](HMONITOR, HDC, LPRECT rc, LPARAM data) -> BOOL {
+        auto* list = reinterpret_cast<std::vector<RECT>*>(data);
+        list->push_back(*rc);
+        return TRUE;
+    }, reinterpret_cast<LPARAM>(&monitors));
+
+    if (!monitors.empty()) {
+        HINSTANCE hInst = GetModuleHandleW(nullptr);
+        HWND anchor = CreateWindowExW(0, L"STATIC", L"AnchorTest", WS_POPUP,
+                                      monitors[0].left + 40, monitors[0].top + 40, 200, 200,
+                                      nullptr, nullptr, hInst, nullptr);
+        TEST_ASSERT(anchor != nullptr, "Anchor test window should be created");
+        if (anchor) {
+            auto& toast = ToastWindow::Instance();
+            toast.Init(hInst, anchor);
+            toast.ShowTestToast();
+            HWND toast_hwnd = FindWindowW(L"SC2ToastOverlayNative", L"SC2 Toast Overlay");
+            TEST_ASSERT(toast_hwnd != nullptr, "Toast overlay window should exist");
+            if (toast_hwnd) {
+                RECT tr{};
+                GetWindowRect(toast_hwnd, &tr);
+                TEST_ASSERT(tr.left >= monitors[0].left && tr.right <= monitors[0].right,
+                            "Toast should appear on anchor window's initial monitor");
+                if (monitors.size() >= 2) {
+                    SetWindowPos(anchor, nullptr, monitors[1].left + 40, monitors[1].top + 40,
+                                 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+                    toast.OnAnchorMoved();
+                    GetWindowRect(toast_hwnd, &tr);
+                    TEST_ASSERT(tr.left >= monitors[1].left && tr.right <= monitors[1].right,
+                                "Active toast should immediately follow anchor window to second monitor");
+                }
+            }
+            toast.Hide();
+            toast.Shutdown();
+            DestroyWindow(anchor);
+        }
+    }
+}
+
 int main() {
     std::cout << "========================================" << std::endl;
     std::cout << "   SC2 Expo Native Verification Suite   " << std::endl;
@@ -861,6 +962,7 @@ int main() {
     TestArtifactViewer();
     TestSc2Client();
     TestHotkeys();
+    TestMultiMonitorToastPositioning();
     TestOverlayLifecycle();
 
     std::cout << "========================================" << std::endl;
