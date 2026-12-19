@@ -208,6 +208,24 @@ void TestConfig() {
         TEST_ASSERT(mw > 230 && mw < 250, "Ultrawide 1440p should use 16:9 equivalent width ratio");
     }
 
+    {
+        AppConfig startup;
+        TEST_ASSERT(startup.LoadForDisplay(3840, 2160, 144, "config.json"), "Load packaged defaults");
+        TEST_ASSERT(startup.main_window_width == 360 && startup.main_window_height == 700 &&
+                    startup.table_height == 470, "Fresh 4K install scales HUD and schedule together");
+        TEST_ASSERT(!startup.LoadForDisplay(2880, 1800, 192, "missing_test_directory/config.json"),
+                    "Missing config uses computed dimensions");
+        TEST_ASSERT(startup.main_window_width == 360 && startup.main_window_height == 700 &&
+                    startup.table_height == 470, "200% DPI needs room for larger fonts");
+        startup.main_window_width = 412;
+        TEST_ASSERT(startup.Save("startup_test.json"), "Save customized HUD");
+        AppConfig restored;
+        TEST_ASSERT(restored.LoadForDisplay(1920, 1080, 96, "startup_test.json"), "Reload customized HUD");
+        TEST_ASSERT(restored.main_window_width == 412 && restored.main_window_height == 700 &&
+                    restored.table_height == 470, "Saved dimensions override display defaults");
+        std::remove("startup_test.json");
+    }
+
     // Test artifact_scale_ratio range clamping on load
     {
         std::ofstream range_out("range_config.json");

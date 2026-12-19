@@ -98,12 +98,13 @@ struct AppConfig {
     static void GetResolutionDefaults(int screen_w, int screen_h,
                                       int& out_main_w, int& out_main_h, int& out_table_h,
                                       float& out_font_scale, float& out_toast_scale,
-                                      int& out_setting_w, int& out_setting_h);
-    void ResetToResolutionDefaults(int screen_w, int screen_h);
+                                      int& out_setting_w, int& out_setting_h, int dpi = 96);
+    void ResetToResolutionDefaults(int screen_w, int screen_h, int dpi = 96);
 
     bool NeedsMigration() const { return config_version < 2; }
     void MarkMigrated() { config_version = 2; }
 
+    bool LoadForDisplay(int width, int height, int dpi, const std::string& path = "config.json");
     bool Load(const std::string& path = "config.json");
     bool Save(const std::string& path = "config.json") const;
 };

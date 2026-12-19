@@ -137,7 +137,7 @@ bool AppConfig::ParseHotkey(const std::string& str, unsigned int& out_mod, unsig
 void AppConfig::GetResolutionDefaults(int screen_w, int screen_h,
                                       int& out_main_w, int& out_main_h, int& out_table_h,
                                       float& out_font_scale, float& out_toast_scale,
-                                      int& out_setting_w, int& out_setting_h) {
+                                      int& out_setting_w, int& out_setting_h, int dpi) {
     if (screen_w <= 0) screen_w = 1920;
     if (screen_h <= 0) screen_h = 1080;
 
@@ -150,10 +150,11 @@ void AppConfig::GetResolutionDefaults(int screen_w, int screen_h,
     float scale = (float)effective_w / 1920.0f;
     if (scale < 0.75f) scale = 0.75f;
 
-    // Main HUD dimensions
-    out_main_w = (int)std::round(180.0f * scale);
-    out_main_h = (int)std::round(350.0f * scale);
-    out_table_h = (int)std::round(235.0f * scale);
+    // ImGui scales fonts by DPI even when the resolution ratio is smaller.
+    const float hud_scale = std::min(4.0f, std::max(scale, dpi / 96.0f));
+    out_main_w = (int)std::round(180.0f * hud_scale);
+    out_main_h = (int)std::round(350.0f * hud_scale);
+    out_table_h = (int)std::round(235.0f * hud_scale);
 
     // Font and Toast scales
     // User font preference baseline remains 1.0x; physical High-DPI scaling is handled by ImGui's FontScaleDpi
@@ -168,11 +169,11 @@ void AppConfig::GetResolutionDefaults(int screen_w, int screen_h,
     }
 }
 
-void AppConfig::ResetToResolutionDefaults(int screen_w, int screen_h) {
+void AppConfig::ResetToResolutionDefaults(int screen_w, int screen_h, int dpi) {
     int dummy_sw, dummy_sh;
     GetResolutionDefaults(screen_w, screen_h,
                           main_window_width, main_window_height, table_height,
-                          font_scale, toast_scale, dummy_sw, dummy_sh);
+                          font_scale, toast_scale, dummy_sw, dummy_sh, dpi);
     config_version = 2;
     ResetHotkeys();
 
@@ -215,9 +216,22 @@ AppConfig& AppConfig::Instance() {
     static bool initialized = false;
     if (!initialized) {
         initialized = true;
-        cfg.Load();
+        HDC screen = GetDC(nullptr);
+        const int dpi = screen ? GetDeviceCaps(screen, LOGPIXELSX) : 96;
+        if (screen) ReleaseDC(nullptr, screen);
+        cfg.LoadForDisplay(GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN), dpi);
     }
     return cfg;
+}
+
+bool AppConfig::LoadForDisplay(int width, int height, int dpi, const std::string& path) {
+    // Seed only HUD geometry. Explicit preferences in the file take precedence.
+    int settings_w, settings_h;
+    float font, toast;
+    GetResolutionDefaults(width, height, main_window_width, main_window_height,
+                          table_height, font, toast, settings_w, settings_h, dpi);
+    main_window_y = std::clamp(300, 0, std::max(0, height - main_window_height - 80));
+    return Load(path);
 }
 
 bool AppConfig::Load(const std::string& path) {

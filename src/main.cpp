@@ -308,8 +308,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int) {
     int win_h = cfg.main_window_height > 120 ? cfg.main_window_height : def_main_h;
     const int saved_x = cfg.main_window_x;
     const int saved_y = cfg.main_window_y;
-    // Keep the HUD visible at the primary display's left edge on restart.
-    int win_x = std::max(0, cfg.main_window_x);
+    int win_x = saved_x;
     int win_y = cfg.main_window_y;
 
     const RECT saved_rect = {
@@ -317,7 +316,13 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int) {
         static_cast<LONG>(std::min<long long>(static_cast<long long>(win_x) + win_w, LONG_MAX)),
         static_cast<LONG>(std::min<long long>(static_cast<long long>(win_y) + win_h, LONG_MAX))
     };
-    if (!MonitorFromRect(&saved_rect, MONITOR_DEFAULTTONULL)) {
+    // Negative virtual desktop coordinates are valid on left-hand displays.
+    HMONITOR monitor = MonitorFromRect(&saved_rect, MONITOR_DEFAULTTONULL);
+    MONITORINFO info = {};
+    info.cbSize = sizeof(info);
+    if (monitor && GetMonitorInfoW(monitor, &info)) {
+        win_x = std::max(win_x, static_cast<int>(info.rcMonitor.left));
+    } else {
         win_x = 20;
         win_y = 200;
     }

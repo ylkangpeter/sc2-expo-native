@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+import json
 import os
 import sys
 import time
@@ -7,6 +8,10 @@ import ctypes
 from ctypes import wintypes
 
 user32 = ctypes.windll.user32
+if hasattr(user32, "SetProcessDpiAwarenessContext"):
+    user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
+else:
+    user32.SetProcessDPIAware()
 
 # Win32 Constants
 GWL_EXSTYLE = -20
@@ -82,21 +87,26 @@ def run_tests():
         # Allow UI message loop to initialize geometry and state
         time.sleep(0.6)
 
-        # 2. Check Dimensions: Height <= 350, Width <= 190
-        print("\n[Step 2] Verifying compact window dimensions (width <= 190, height <= 350)...")
+        print("\n[Step 2] Verifying saved or display-scaled window dimensions...")
         rect = RECT()
         user32.GetWindowRect(main_hwnd, ctypes.byref(rect))
-        w = rect.right - rect.left
-        h = rect.bottom - rect.top
-        print(f"Main window bounds: Left={rect.left}, Top={rect.top}, Right={rect.right}, Bottom={rect.bottom} => Width={w}px, Height={h}px")
-
-        if w > 190:
-            print(f"[FAIL] Window width ({w}px) exceeds maximum allowed 190px!")
+        actual = (rect.right - rect.left, rect.bottom - rect.top)
+        sw, sh = user32.GetSystemMetrics(0), user32.GetSystemMetrics(1)
+        if sw > (sh * 16 // 9) * 1.15:
+            sw = sh * 16 // 9
+        dpi = user32.GetDpiForSystem() if hasattr(user32, "GetDpiForSystem") else 96
+        scale = min(4, max(sw / 1920, dpi / 96))
+        config_path = os.path.join(run_dir, "config.json")
+        cfg = {}
+        if os.path.isfile(config_path):
+            with open(config_path, encoding="utf-8") as config:
+                cfg = json.load(config)
+        expected = (cfg.get("main_window_width", int(180 * scale + 0.5)),
+                    cfg.get("main_window_height", int(350 * scale + 0.5)))
+        if actual != expected:
+            print(f"[FAIL] Window dimensions {actual}, expected {expected}")
             return False
-        if h > 350:
-            print(f"[FAIL] Window height ({h}px) exceeds maximum allowed 350px!")
-            return False
-        print(f"[PASS] Window dimensions compact: Width={w}px (<= 190), Height={h}px (<= 350)")
+        print(f"[PASS] Window dimensions {actual}")
 
         # 3. Check Initial Click-Through (WS_EX_TRANSPARENT)
         print("\n[Step 3] Checking initial click-through state (default locked with WS_EX_TRANSPARENT)...")

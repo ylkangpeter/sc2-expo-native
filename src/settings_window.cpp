@@ -920,7 +920,7 @@ void SettingsWindow::RenderUI(float delta_time) {
             int live_x = cfg.main_window_x;
             int live_y = cfg.main_window_y;
             AppConfig candidate = BuildPersistedConfig();
-            candidate.ResetToResolutionDefaults(sw, sh);
+            candidate.ResetToResolutionDefaults(sw, sh, GetWindowDPI(m_anchor_hwnd));
             candidate.main_window_x = live_x;
             candidate.main_window_y = live_y;
             if (SaveHotkeyChanges(candidate)) {

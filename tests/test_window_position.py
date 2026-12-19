@@ -70,10 +70,21 @@ class WindowPositionTests(unittest.TestCase):
             shutil.copytree(package, app)
             executable = app / "sc2_expo.exe"
             config = app / "config.json"
-            # Negative saved x is restored at the primary display's left edge.
+            # A small overhang snaps to the primary edge. A left display keeps its own coordinates.
             width = user32.GetSystemMetrics(0)  # SM_CXSCREEN
             cases = [(-15, 100), (0, 100), (width // 2, 100)]
+            monitor_callback = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HANDLE, wintypes.HDC,
+                                                   ctypes.POINTER(wintypes.RECT), wintypes.LPARAM)
+
+            @monitor_callback
+            def add_left_monitor(_, dc, rect, data):
+                if rect.contents.right <= 0:
+                    cases.append((rect.contents.left + 20, rect.contents.top + 40))
+                return True
+
+            self.assertTrue(user32.EnumDisplayMonitors(None, None, add_left_monitor, 0))
             for x, y in cases:
+                expected = (0 if x == -15 else x, y)
                 with self.subTest(x=x, y=y):
                     proc = subprocess.Popen([str(executable)], cwd=app)
                     try:
@@ -95,13 +106,13 @@ class WindowPositionTests(unittest.TestCase):
                     proc = subprocess.Popen([str(executable)], cwd=app)
                     try:
                         hwnd = wait_window(proc)
-                        self.assertEqual(position(hwnd), (max(0, x), y))
+                        self.assertEqual(position(hwnd), expected)
                         # Exit through the tray command, which must flush pending saves.
                         self.assertTrue(user32.PostMessageW(hwnd, 0x0111, 2001, 0))
                         self.assertEqual(proc.wait(timeout=15), 0)
                         saved = json.loads(config.read_text(encoding="utf-8"))
                         self.assertEqual((saved["main_window_x"], saved["main_window_y"]),
-                                         (max(0, x), y))
+                                         expected)
                     finally:
                         if proc.poll() is None:
                             proc.kill()
